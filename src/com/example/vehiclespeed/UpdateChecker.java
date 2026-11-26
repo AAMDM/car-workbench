@@ -45,6 +45,7 @@ public final class UpdateChecker {
     public static final int ST_INSTALLING = 5;
     public static final int ST_DONE = 6;
     public static final int ST_ERROR = 7;
+    public static final int ST_PROBING = 8; // v3.52r：AUTO 下载前竞速测速
 
     public static volatile int state = ST_IDLE;
     public static volatile String status = "";
@@ -186,6 +187,8 @@ public final class UpdateChecker {
                 long pct = totalBytes > 0 ? gotBytes * 100 / totalBytes : 0;
                 return String.format("下载中 %d%%（%.1fMB/%.1fMB）",
                         pct, gotBytes / 1048576f, totalBytes / 1048576f);
+            case ST_PROBING:
+                return "测速中：对「直连/镜像」各试传 128KB，挑选最快源…";
             default:
                 return status;
         }
@@ -268,9 +271,26 @@ public final class UpdateChecker {
         AppCore.exe.execute(() -> {
             try {
                 File out = new File(c0.getExternalFilesDir(null), "update.apk");
+                java.util.List<String> cands = dlUrls(c0, apkUrl);
+                if (cands.size() > 1) {
+                    // v3.52r：AUTO 下多源竞速——各试传 128KB，最快者胜（慢而不死的
+                    // 直连不再挡住镜像）
+                    state = ST_PROBING;
+                    status = "";
+                    notifyUi();
+                    String chosen = racePick(cands);
+                    java.util.List<String> rest = new java.util.ArrayList<>();
+                    rest.add(chosen);
+                    for (String u : cands) {
+                        if (!u.equals(chosen)) {
+                            rest.add(u);
+                        }
+                    }
+                    cands = rest;
+                }
                 IOException last = null;
                 boolean shaOk = false;
-                for (String u : dlUrls(c0, apkUrl)) {
+                for (String u : cands) {
                     try {
                         gotBytes = totalBytes = 0;
                         download(u, out);
@@ -300,6 +320,66 @@ public final class UpdateChecker {
                 notifyUi();
             }
         });
+    }
+
+    /**
+     * 竞速探针（v3.52r）：并行对各候选源发 Range 0-128KB 请求，返回最先传满
+     * （或耗时最短）的 URL；全部失败抛 IOException。
+     */
+    private static String racePick(java.util.List<String> cands) throws IOException {
+        final String[] urls = cands.toArray(new String[0]);
+        final long[] cost = new long[urls.length];
+        Thread[] ts = new Thread[urls.length];
+        for (int i = 0; i < urls.length; i++) {
+            final int idx = i;
+            ts[idx] = new Thread(() -> cost[idx] = probe(urls[idx]), "UpdProbe" + idx);
+            ts[idx].start();
+        }
+        for (Thread t : ts) {
+            try {
+                t.join(15000); // 单源测速上限 15s
+            } catch (InterruptedException ignore) {
+            }
+        }
+        int best = -1;
+        for (int i = 0; i < urls.length; i++) {
+            if (cost[i] < Long.MAX_VALUE && (best < 0 || cost[i] < cost[best])) {
+                best = i;
+            }
+        }
+        if (best < 0) {
+            throw new IOException("测速失败：所有下载源均不可达");
+        }
+        AppCore.log("[更新] 测速完成，选用: " + host(urls[best]) + "（"
+                + cost[best] + "ms/128KB）");
+        return urls[best];
+    }
+
+    /** 试传 128KB 计时（毫秒）；失败返回 Long.MAX_VALUE。 */
+    private static long probe(String url) {
+        long t0 = System.currentTimeMillis();
+        try {
+            HttpURLConnection hc = open(url, 6000, 10000);
+            hc.setRequestProperty("Range", "bytes=0-131071");
+            InputStream in = hc.getInputStream();
+            byte[] buf = new byte[16384];
+            long nTotal = 0;
+            int n;
+            while (nTotal < 131072 && (n = in.read(buf)) > 0) {
+                nTotal += n;
+            }
+            try {
+                in.close();
+            } catch (Throwable ignore) {
+            }
+            hc.disconnect();
+            if (nTotal < 131072) {
+                return Long.MAX_VALUE; // 文件必大于 128KB，没传满即失败
+            }
+            return System.currentTimeMillis() - t0;
+        } catch (Throwable t) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private static void install(android.content.Context c0, File apk) throws Exception {
