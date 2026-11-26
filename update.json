@@ -1,7 +1,7 @@
 {
-  "versionCode": 503,
-  "versionName": "v3.51",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.51/CarWorkbench-v3.51.apk",
-  "sha256": "f6452b6c78250493913d305c04366e4040f30fd57c8c7cfff4a716b432ec0956",
-  "changelog": "修复「关于」页点击闪退（真因：addView 误用为间距）；「关于」页加入 App 内导航栏，含签名防伪徽章与打赏码。"
+  "versionCode": 506,
+  "versionName": "v3.53",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.53/CarWorkbench-v3.53.apk",
+  "sha256": "4ed6c9cedd6e069067afabf11514a2b46f0e7b82fe8dface5a9e3c89ac309dc5",
+  "changelog": "占位验证版：内容与 v3.52 相同（在线更新链路全流程验证：检查 → 下载 → sha256 校验 → 引擎静默安装）。"
 }
