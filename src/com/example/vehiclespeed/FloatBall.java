@@ -430,13 +430,9 @@ public final class FloatBall {
                 });
         row2.addView(dispLabel);
         box.addView(row2);
-        // v3.48：关于/打赏入口（作者信息 + 签名防伪徽章 + 反倒卖声明）
+        // v3.49：关于入口（对话框挂 Activity，改名「关于」；打赏/防伪在页内）
         LinearLayout row3 = gridRow(c);
-        row3.addView(cell(c, "ℹ 关于 · 打赏", false, () -> {
-            dismissPanel();
-            AboutPage.show(c);
-        }));
-        row3.addView(cell(c, "开源仓库", false, () -> {
+        row3.addView(cell(c, "ℹ 关于", false, () -> {
             dismissPanel();
             AboutPage.show(c);
         }));
