@@ -152,6 +152,8 @@ public class MainActivity extends Activity {
     android.view.View pageDashcam;
     private android.view.View pageApps; // v2.85 应用管理页
     private TextView navApps; // v2.85 应用管理导航条目
+    private android.view.View pageAbout; // v3.50 关于/打赏/防伪页
+    private TextView navAbout;
 
     // 哨兵-P2：四路并发预览（0=前 1=后 2=左 3=右；P3+ 录制）
     TextView tvSentryStatus, tvSentryMem;
@@ -331,7 +333,7 @@ public class MainActivity extends Activity {
             {"行车记录", "记录"}, // v3.27
             {"四向", "四向"}, {"回放", "回放"}, {"振动", "振动"},
             {"终端", "终端"}, {"互传", "互传"}, {"盲区", "盲区"},
-            {"应用", "应用"}};
+            {"应用", "应用"}, {"关于", "关于"}}; // v3.50 关于
     private LinearLayout navCol;
     private TextView btnNavFold, navG1, navG2, navG3;
     private boolean navFolded;
@@ -357,7 +359,7 @@ public class MainActivity extends Activity {
 
     private void applyNavFold(boolean animate) {
         TextView[] items = {navPanel, navWorkflow, navTools, navSentry, navDashcam, navQuad,
-                navPlayback, navVib, navTerm, navShare, navBlind, navApps};
+                navPlayback, navVib, navTerm, navShare, navBlind, navApps, navAbout};
         TextView[] groups = {navG1, navG2, navG3};
         for (int i = 0; i < items.length; i++) {
             items[i].setText(NAV_TEXT[i][navFolded ? 1 : 0]);
@@ -499,6 +501,8 @@ public class MainActivity extends Activity {
         pageWorkflow = findViewById(R.id.pageWorkflow);
         pageApps = findViewById(R.id.pageApps); // v2.85 应用管理页
         navApps = (TextView) findViewById(R.id.navApps);
+        pageAbout = findViewById(R.id.pageAbout); // v3.50 关于页
+        navAbout = (TextView) findViewById(R.id.navAbout);
         pageTools = findViewById(R.id.pageTools);
         pageSentry = findViewById(R.id.pageSentry);
         pageQuad = findViewById(R.id.pageQuad);
@@ -551,6 +555,7 @@ public class MainActivity extends Activity {
         navWorkflow.setOnClickListener(v -> showPage("workflow"));
         navTools.setOnClickListener(v -> showPage("tools"));
         navApps.setOnClickListener(v -> showPage("apps")); // v2.85 应用管理
+        navAbout.setOnClickListener(v -> showPage("about")); // v3.50 关于/打赏/防伪
         ((Button) findViewById(R.id.btnAppsRefresh)).setOnClickListener(v -> AppsPage.load(this));
         navSentry.setOnClickListener(v -> showPage("sentry"));
         navDashcam.setOnClickListener(v -> showPage("dashcam")); // v3.27
@@ -942,6 +947,7 @@ public class MainActivity extends Activity {
         pageShare.setVisibility("share".equals(which) ? View.VISIBLE : View.GONE);
         pageBlind.setVisibility("blind".equals(which) ? View.VISIBLE : View.GONE);
         pageApps.setVisibility("apps".equals(which) ? View.VISIBLE : View.GONE); // v2.85
+        pageAbout.setVisibility("about".equals(which) ? View.VISIBLE : View.GONE); // v3.50
         // P2：选中态交给 selector（state_selected 驱动主色竖条 + 底色 + 文字色）
         navPanel.setSelected("panel".equals(which));
         navWorkflow.setSelected("workflow".equals(which));
@@ -955,6 +961,10 @@ public class MainActivity extends Activity {
         navShare.setSelected("share".equals(which));
         navBlind.setSelected("blind".equals(which));
         navApps.setSelected("apps".equals(which)); // v2.85
+        navAbout.setSelected("about".equals(which)); // v3.50
+        if ("about".equals(which)) {
+            AboutPage.render(this); // v3.50：进页重建内容（版本号/签名徽章实时取）
+        }
         if ("apps".equals(which)) {
             AppsPage.load(this); // v2.85：进页刷新应用列表
         }

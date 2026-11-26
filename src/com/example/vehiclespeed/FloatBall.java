@@ -430,11 +430,16 @@ public final class FloatBall {
                 });
         row2.addView(dispLabel);
         box.addView(row2);
-        // v3.49：关于入口（对话框挂 Activity，改名「关于」；打赏/防伪在页内）
+        // v3.50：关于入口 → 跳转 App 内「关于」页（内嵌页面，零对话框零闪退）
         LinearLayout row3 = gridRow(c);
         row3.addView(cell(c, "ℹ 关于", false, () -> {
             dismissPanel();
-            AboutPage.show(c);
+            android.app.Activity a = AppCore.liveActivity();
+            if (a instanceof MainActivity && !a.isFinishing() && !a.isDestroyed()) {
+                AppCore.ui.post(() -> ((MainActivity) a).showPage("about"));
+            } else {
+                AppCore.toast("请先打开车控工作台，再查看「关于」");
+            }
         }));
         box.addView(row3);
 

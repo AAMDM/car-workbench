@@ -27,26 +27,19 @@ public final class AboutPage {
     private AboutPage() {
     }
 
-    public static void show(final android.content.Context c0) {
-        // v3.49：对话框必须挂在 Activity 上——悬浮球传入的是应用级 Context（无窗口
-        // 令牌），直接弹 AlertDialog 会 BadTokenException 闪退；无存活 Activity 时提示
-        android.content.Context c = c0;
-        if (!(c instanceof android.app.Activity)) {
-            android.app.Activity a = AppCore.liveActivity();
-            if (a == null || a.isFinishing() || a.isDestroyed()) {
-                AppCore.toast("请先打开车控工作台，再查看「关于」");
-                return;
-            }
-            c = a;
+    /**
+     * v3.50：关于改为 App 内导航页（不再用 AlertDialog——悬浮球/任何入口都零闪退）。
+     * 每次进入页面重建内容（幂等）。
+     */
+    public static void render(final MainActivity act) {
+        LinearLayout box = (LinearLayout) act.findViewById(R.id.llAbout);
+        if (box == null) {
+            return;
         }
-        final android.content.Context ctx = c; // lambda 捕获需 effectively final
-        android.widget.ScrollView scroll = new android.widget.ScrollView(c);
-        scroll.setFillViewport(true);
-        LinearLayout box = new LinearLayout(c);
-        box.setOrientation(LinearLayout.VERTICAL);
+        box.removeAllViews();
+        final android.content.Context c = act;
         int pad = dp(c, 20);
         box.setPadding(pad, pad, pad, pad);
-        scroll.addView(box);
 
         // ---- 标题区 ----
         box.addView(label(c, "车控工作台 CarWorkbench", 20, true, 0xFF26A6A6));
@@ -66,7 +59,7 @@ public final class AboutPage {
         box.addView(label(c, "作者 / 联系", 15, true, 0xFF26A6A6), dp(c, 8));
         box.addView(label(c, AUTHOR + "　" + CONTACT, 14, false, 0));
         TextView repo = label(c, "官方开源仓库（唯一发布渠道 · 永久免费）\n" + REPO, 14, false, 0xFF4A9ED6);
-        repo.setOnClickListener(v -> openRepo(ctx));
+        repo.setOnClickListener(v -> openRepo(c));
         box.addView(repo, dp(c, 4));
 
         // ---- 反倒卖声明 ----
@@ -93,11 +86,6 @@ public final class AboutPage {
         // ---- 许可证 ----
         addSep(c, box);
         box.addView(label(c, "本应用基于 GPL-3.0 开源，源码见官方仓库。", 12, false, 0), dp(c, 6));
-
-        new android.app.AlertDialog.Builder(c)
-                .setView(scroll)
-                .setPositiveButton("关闭", null)
-                .show();
     }
 
     private static String versionLine(android.content.Context c) {

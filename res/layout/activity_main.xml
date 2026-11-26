@@ -304,6 +304,19 @@
                 android:background="@drawable/nav_item"
                 android:textColor="@color/nav_text" />
 
+            <!-- v3.50 关于/打赏/防伪页 -->
+            <TextView
+                android:id="@+id/navAbout"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="关于"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
             </LinearLayout>
             </ScrollView>
         </LinearLayout>
@@ -2133,6 +2146,23 @@
                         android:orientation="vertical"
                         android:layout_marginTop="8dp" />
                 </LinearLayout>
+            </ScrollView>
+
+            <!-- ===== 页13：关于/打赏/防伪（v3.50，内容由 AboutPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageAbout"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llAbout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="20dp" />
             </ScrollView>
         </FrameLayout>
     </LinearLayout>
