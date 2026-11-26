@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.vehiclespeed"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <!-- 关键：本工程此前从未声明 uses-sdk，导致 aapt2 默认 targetSdkVersion=1，
+         系统给 App 走"完全兼容模式"，并额外暗示 WRITE_EXTERNAL_STORAGE 等权限。
+         Shizuku 服务端对调用方 App 有 targetSdk 相关的兼容判断，这是
+         bindUserService 长期静默失败的疑似根因。现按 Android 11 对齐到 30。 -->
+    <uses-sdk
+        android:minSdkVersion="26"
+        android:targetSdkVersion="30" />
+
+    <!-- targetSdk>=30 后 Android 11 引入包可见性限制，
+         不声明 queries 就查不到 moe.shizuku.* 是否已安装。 -->
+    <!-- v2.85 应用管理：枚举全部个人安装应用（含已冻结的——LAUNCHER queries 查不到冻结应用）。
+         QUERY_ALL_PACKAGES 为安装期普通权限，无运行时弹窗。 -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="moe.shizuku.manager" />
+        <!-- v1.47 TTS：绑定车机语音服务（思必驰适配层，AISpeechServices exported=true） -->
+        <package android:name="com.aispeech.lyra.adapter" />
+    </queries>
+
+    <!-- 兼容：部分 Shizuku 版本靠此权限识别"使用了 Shizuku 的应用"。
+         声明未被授予也无副作用。 -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <!-- v1.40：播放动作在 App 进程读 /storage/emulated/0 下的音频文件（运行时申请） -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- v1.48：内置 ADB 自提权——连接本机 adbd（127.0.0.1 TCP）+ 引擎 socket 通信必需 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v1.58 开机自启：车机启动完成后拉起 App，自动点火 TLS adbd 并恢复引擎连接 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- v1.70 哨兵-P1：环视摄像头预览（实测可枚举：前22/后20/左23/右21） -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- v1.72 哨兵-P3：录像写入 U 盘根目录（ROM 限制时自动回落应用私有目录） -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- v1.78 哨兵-P4b：录制前台服务（normal 级权限，安装即授予；
+         camera 类型保证息屏/后台下相机使用为合法前台行为，不受策略收紧影响） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- v2.61 盲区辅助悬浮窗（TYPE_APPLICATION_OVERLAY 前提：不声明则设置列表不出现本应用） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <application
+        android:name=".VehicleApp"
+        android:label="车控工作台"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@style/AppTheme"
+        android:allowBackup="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/AppTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- v1.58 开机自启：收到 BOOT_COMPLETED/QUICKBOOT_POWERON 后拉起主界面，
+             自动触发 TLS adbd 点火与引擎恢复。部分厂商 ROM 需在系统设置
+             「自启动管理」中手动允许本应用自启动，广播才能送达。 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 本地兜底 AIDL 服务端（无 Shizuku 时使用） -->
+        <service
+            android:name=".VehicleSpeedService"
+            android:exported="false" />
+
+        <!-- v1.78 哨兵-P4b：录制前台服务薄壳（camera 类型 + 常驻通知，
+             录制期间拉高进程优先级并保证息屏下相机访问合法） -->
+        <service
+            android:name=".SentryService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+
+        <!-- Shizuku UserService：实际由 server 经 app_process + ServiceStarter 拉起
+             （不通过 Context.bindService），声明保留用于兼容与审计；
+             permission 为 Shizuku 约定，防止其他组件误绑。 -->
+        <service
+            android:name=".RootVehicleService"
+            android:exported="true"
+            android:permission="moe.shizuku.manager.permission.API_V23" />
+
+        <!-- Shizuku 客户端 provider：authority 必须为 <applicationId>.shizuku，
+             由 dev.rikka.shizuku:provider 提供，Shizuku server（root/shell）经此注入 binder。
+             注意：v13 推 binder 的是 Shizuku server 进程，它持有系统权限
+             INTERACT_ACROSS_USERS_FULL，但不持有 moe.shizuku.manager 自定义权限，
+             因此此处必须用 INTERACT_ACROSS_USERS_FULL，否则 server 的推流调用会被拒。 -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.example.vehiclespeed.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>

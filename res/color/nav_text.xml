@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P2 导航项文字色：选中一级白，未选中三级灰（与 nav_item 同由 state_selected 驱动） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:color="@color/text_primary" />
+    <item android:color="@color/text_tertiary" />
+</selector>

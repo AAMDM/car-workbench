@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P1 输入控件统一背景（EditText / Spinner / 显示区）：
+     底/描边全走 Token，获焦时描边点亮主色（焦点可见性 = 车机屏远观可用性） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="@color/bg_card" />
+            <corners android:radius="8dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/brand_accent" />
+        </shape>
+    </item>
+
+    <item>
+        <shape>
+            <solid android:color="@color/bg_card" />
+            <corners android:radius="8dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/stroke" />
+        </shape>
+    </item>
+
+</selector>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BtnBase 文字色：禁用降为四级灰，常态一级白 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="@color/text_quaternary" />
+    <item android:color="@color/text_primary" />
+</selector>

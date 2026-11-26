@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     P3b：AppTheme 亮色档（默认目录 = 浅色模式读取）
+     - parent = Theme.Material.Light：AlertDialog / Spinner 弹层 /
+       EditText 光标 / 涟漪全部亮色化。
+     - 暗色档在 values-night/styles.xml（同名 AppTheme，parent=Material）。
+     - BtnBase / BtnPrimary 全 Token 引用，两档共用无需双份。
+     - buttonStyle 挂 BtnBase：布局中所有未显式指定 style 的 Button 自动继承。
+     - 按钮实际高度由布局显式 layout_height 决定（36/44/46dp）。
+     ============================================================ -->
+<resources>
+
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- 窗口底色：与页面 bg_page 一体，消除过场白闪 -->
+        <item name="android:windowBackground">@color/bg_page</item>
+        <item name="android:statusBarColor">@color/bg_page</item>
+        <item name="android:navigationBarColor">@color/bg_page</item>
+
+        <!-- 品牌色：焦点框 / 光标 / Switch·CheckBox·ProgressBar 激活态 -->
+        <item name="android:colorAccent">@color/brand_accent</item>
+        <item name="android:colorPrimary">@color/bg_selected</item>
+        <item name="android:colorPrimaryDark">@color/bg_page</item>
+        <item name="android:colorControlActivated">@color/brand_accent</item>
+        <item name="android:colorControlNormal">@color/stroke</item>
+
+        <!-- 文字默认色阶：未显式设色的 TextView 自动对齐四级体系 -->
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorTertiary">@color/text_tertiary</item>
+        <item name="android:textColorHint">@color/text_quaternary</item>
+
+        <!-- 全局按钮 -->
+        <item name="android:buttonStyle">@style/BtnBase</item>
+    </style>
+
+    <style name="BtnBase" parent="android:Widget.Material.Button">
+        <!-- 暗色圆角描边底 + 涟漪按压反馈 -->
+        <item name="android:background">@drawable/btn_dark</item>
+        <!-- 禁用时文字自动降为四级灰（color selector） -->
+        <item name="android:textColor">@color/btn_text</item>
+        <item name="android:textSize">14sp</item>
+        <!-- 触控目标下限；固定 layout_height 的按钮不受影响 -->
+        <item name="android:minHeight">@dimen/touch_min</item>
+        <!-- 去掉 Material 自带按压 Z 抬升投影，保持扁平卡面风格 -->
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- P1 主按钮变体：主色实底 + 深字 + 加粗，用于页面级核心动作 -->
+    <style name="BtnPrimary" parent="BtnBase">
+        <item name="android:background">@drawable/btn_primary</item>
+        <item name="android:textColor">@color/btn_text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     P0 设计 Token：尺寸体系（4dp 基数网格 + 字号阶梯）
+     density=160（1dp=1px），工作区 1568×1200dp。
+     P0 阶段预埋：布局零改动，P1/P2 逐步替换硬编码值。
+     ============================================================ -->
+<resources>
+
+    <!-- —— 间距（4 倍数网格） —— -->
+    <dimen name="space_4">4dp</dimen>     <!-- 元素内微间距 -->
+    <dimen name="space_8">8dp</dimen>     <!-- 同组元素间距 -->
+    <dimen name="space_12">12dp</dimen>   <!-- 组间距 / 控件内边距 -->
+    <dimen name="space_16">16dp</dimen>   <!-- 卡片内边距 -->
+    <dimen name="space_24">24dp</dimen>   <!-- 区块间距 -->
+    <dimen name="space_32">32dp</dimen>   <!-- 大区块分隔 -->
+    <dimen name="space_48">48dp</dimen>   <!-- 页面级留白 -->
+
+    <!-- —— 字号阶梯 —— -->
+    <dimen name="font_11">11sp</dimen>    <!-- 日志时间戳 / 微注 -->
+    <dimen name="font_12">12sp</dimen>    <!-- 按钮 / 标签 / 次级信息 -->
+    <dimen name="font_13">13sp</dimen>    <!-- 日志正文 / 说明文字 -->
+    <dimen name="font_14">14sp</dimen>    <!-- 正文 / 输入框 -->
+    <dimen name="font_16">16sp</dimen>    <!-- 卡片标题 / 区块标题 -->
+    <dimen name="font_18">18sp</dimen>    <!-- 页标题 -->
+    <dimen name="font_24">24sp</dimen>    <!-- 大号状态数字 -->
+    <dimen name="font_64">64sp</dimen>    <!-- 车速等核心数据值（P1 落地） -->
+
+    <!-- —— 触控目标下限（Material 无障碍基线） —— -->
+    <dimen name="touch_min">44dp</dimen>
+
+</resources>

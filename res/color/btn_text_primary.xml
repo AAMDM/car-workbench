@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BtnPrimary 文字色：主色底上用深字（对比度 ~7:1，优于白字），禁用降灰 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="@color/text_quaternary" />
+    <item android:color="@color/on_primary" />
+</selector>

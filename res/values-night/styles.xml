@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     P3b：AppTheme 暗色档（night 目录 = 深色模式读取）
+     与 values/styles.xml 的亮色档同名，唯一差异是 parent 与
+     attr 值——@color/token 在本目录下自动解析为暗值。
+     BtnBase / BtnPrimary 全 Token 引用，无需在此重复定义。
+     ============================================================ -->
+<resources>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <!-- 窗口底色：与页面 bg_page 一体，消除过场白闪 -->
+        <item name="android:windowBackground">@color/bg_page</item>
+        <item name="android:statusBarColor">@color/bg_page</item>
+        <item name="android:navigationBarColor">@color/bg_page</item>
+
+        <!-- 品牌色：焦点框 / 光标 / Switch·CheckBox·ProgressBar 激活态 -->
+        <item name="android:colorAccent">@color/brand_accent</item>
+        <item name="android:colorPrimary">@color/bg_selected</item>
+        <item name="android:colorPrimaryDark">@color/bg_page</item>
+        <item name="android:colorControlActivated">@color/brand_accent</item>
+        <item name="android:colorControlNormal">@color/stroke</item>
+
+        <!-- 文字默认色阶：未显式设色的 TextView 自动对齐四级体系 -->
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorTertiary">@color/text_tertiary</item>
+        <item name="android:textColorHint">@color/text_quaternary</item>
+
+        <!-- 全局按钮 -->
+        <item name="android:buttonStyle">@style/BtnBase</item>
+    </style>
+
+</resources>

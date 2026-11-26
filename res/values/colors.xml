@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     设计 Token：颜色体系 · 亮色档（默认目录 = 浅色模式读取）
+     GitHub Light 衍生 · 亮底对比度全部 ≥ WCAG AA（4.5:1）。
+     暗色档在 values-night/colors.xml，资源 ID 完全同名，
+     车机系统切换深浅色模式时自动整体换肤，零 Java 参与。
+     ============================================================ -->
+<resources>
+
+    <!-- —— 背景层（页面 → 卡片 → 选中态） —— -->
+    <color name="bg_page">#f6f8fa</color>        <!-- 页面底 / 窗口背景 -->
+    <color name="bg_card">#A6FFFFFF</color>     <!-- 卡片底（v2.74 65% 透：壁纸感） -->
+    <color name="bg_selected">#eaeef2</color>    <!-- 选中项 / 高亮面板 / 按钮常态底 -->
+
+    <!-- —— 结构区域 —— -->
+    <color name="bg_topbar">#A6FFFFFF</color>   <!-- 顶栏底（v2.74 65% 透） -->
+    <color name="bg_nav">#A6EAEFF2</color>      <!-- 左侧导航底（v2.74 65% 透） -->
+    <color name="nav_selected">#ffffff</color>   <!-- 导航选中底：纯白浮起（不能复用 bg_selected，亮色下与导航底同色会隐形） -->
+
+    <!-- —— 描边与分隔 —— -->
+    <color name="stroke">#d0d7de</color>         <!-- 通用描边 / 分隔线 / 控件未激活态 -->
+
+    <!-- —— 涟漪 —— -->
+    <color name="btn_ripple">#40000000</color>           <!-- 黑系半透明 -->
+    <color name="btn_primary_ripple">#40ffffff</color>   <!-- 白系叠在主色底上 -->
+
+    <!-- —— 品牌与数据色 —— -->
+    <color name="brand_accent">#0969da</color>   <!-- 主色：焦点、激活控件、选中指示 -->
+    <color name="data_green">#1a7f37</color>     <!-- 数据绿：能量等核心读数（亮底深绿） -->
+
+    <!-- —— 语义色（状态反馈） —— -->
+    <color name="c_success">#1a7f37</color>      <!-- 成功 / 已连接 -->
+    <color name="c_warning">#9a6700</color>      <!-- 警告 / 进行中 -->
+    <color name="c_danger">#cf222e</color>       <!-- 危险 / 失败 / 断开 -->
+
+    <!-- —— 文字四级（GitHub Light） —— -->
+    <color name="text_primary">#14181D</color>     <!-- 一级：标题 / 核心数据 -->
+    <color name="text_secondary">#3E454E</color>   <!-- 二级：正文 / 标签 / 日志 -->
+    <color name="text_tertiary">#565E66</color>    <!-- 三级：辅助说明 -->
+    <color name="text_quaternary">#767F88</color>  <!-- 四级：占位符 / 禁用 -->
+
+    <!-- —— 按钮专属（常态/按压/禁用） —— -->
+    <color name="btn_normal">#f6f8fa</color>
+    <color name="btn_pressed">#eaeef2</color>
+    <color name="btn_disabled">#f6f8fa</color>
+
+    <!-- —— 主按钮（BtnPrimary）专属 —— -->
+    <color name="btn_primary_pressed">#0550ae</color>  <!-- 主色按压深一档（亮色系按压变深惯例） -->
+    <color name="on_primary">#ffffff</color>           <!-- 主色底上的白字，对比 ~5.9:1 -->
+
+</resources>

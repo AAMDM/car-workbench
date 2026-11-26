@@ -1,0 +1,546 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 规则编辑对话框（P4）：触发（比较符+值/区间）+ 条件两行 + 动作三槽（延时→写入）+ 重试 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="规则名（同名即更新）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <EditText
+            android:id="@+id/etRuleName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="text"
+            android:imeOptions="actionNext"
+            android:hint="如：挂P自动收后视镜"
+            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_quaternary"
+            android:background="@drawable/shape_input"
+            android:padding="8dp"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="触发：先选类别，再选目标 ↓"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <!-- v1.37 触发类别：车辆控制/能量状态/手动触发 -->
+        <Spinner
+            android:id="@+id/spTrigCat"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/shape_input" />
+
+        <!-- v1.37 包住属性行+值行：手动触发时整体隐藏 -->
+        <LinearLayout
+            android:id="@+id/trigPropBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="4dp">
+
+                <Spinner
+                    android:id="@+id/spTrig"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/shape_input" />
+
+                <Spinner
+                    android:id="@+id/spTrigOp"
+                    android:layout_width="92dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/shape_input" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="8dp">
+
+                <EditText
+                    android:id="@+id/etTrigVal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:inputType="numberSigned"
+                    android:imeOptions="actionNext"
+                    android:hint="触发值1"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_quaternary"
+                    android:background="@drawable/shape_input"
+                    android:padding="8dp" />
+
+                <!-- UI-1：枚举快选（选属性后出现枚举项，选择即填值；首项=手输） -->
+                <Spinner
+                    android:id="@+id/spTrigEnum"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/shape_input" />
+
+                <EditText
+                    android:id="@+id/etTrigVal2"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="0.9"
+                    android:inputType="numberSigned"
+                    android:imeOptions="actionNext"
+                    android:hint="触发值2(区间用)"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_quaternary"
+                    android:background="@drawable/shape_input"
+                    android:padding="8dp"
+                    android:layout_marginStart="4dp" />
+
+                <!-- v1.43 按键触发：监听方向盘按键直接录入 keycode（选中按键条目时显示） -->
+                <Button
+                    android:id="@+id/btnCapKey"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="4dp"
+                    android:text="🎮 捕获"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- v1.37 手动触发专属：钉到状态面板「快捷任务」卡 -->
+        <LinearLayout
+            android:id="@+id/rowPinned"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+
+            <CheckBox
+                android:id="@+id/cbPinned"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true"
+                android:text="添加到快捷任务卡片（状态面板一键执行）"
+                android:textSize="12sp"
+                android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="条件1（执行前检查当前值，选「无条件」跳过）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="4dp">
+
+            <Spinner
+                android:id="@+id/spCond1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:background="@drawable/shape_input" />
+
+            <Spinner
+                android:id="@+id/spCondOp1"
+                android:layout_width="92dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <EditText
+                android:id="@+id/etCondVal1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="numberSigned"
+                android:imeOptions="actionNext"
+                android:hint="条件1的值（如 1=P档）"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="8dp" />
+
+            <Spinner
+                android:id="@+id/spCondEnum1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="条件2（可选，与条件1同时满足才执行）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="4dp">
+
+            <Spinner
+                android:id="@+id/spCond2"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:background="@drawable/shape_input" />
+
+            <Spinner
+                android:id="@+id/spCondOp2"
+                android:layout_width="92dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <EditText
+                android:id="@+id/etCondVal2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="numberSigned"
+                android:imeOptions="actionNext"
+                android:hint="条件2的值（不使用条件2时忽略）"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="8dp" />
+
+            <Spinner
+                android:id="@+id/spCondEnum2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="动作序列（按序执行；选「（无）」的槽跳过）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <!-- 动作槽 1 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="2dp">
+
+            <EditText
+                android:id="@+id/etDelay1"
+                android:layout_width="90dp"
+                android:layout_height="38dp"
+                android:inputType="number"
+                android:imeOptions="actionNext"
+                android:hint="延时ms"
+                android:textSize="11sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="6dp" />
+
+            <Spinner
+                android:id="@+id/spActCat1"
+                android:layout_width="110dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Spinner
+                android:id="@+id/spAct1"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <EditText
+                android:id="@+id/etActVal1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="numberSigned"
+                android:imeOptions="actionNext"
+                android:hint="动作1写入值"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="8dp" />
+
+            <Spinner
+                android:id="@+id/spActEnum1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Button
+                android:id="@+id/btnBrowse1"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:text="浏览"
+                android:textSize="12sp"
+                android:visibility="gone"
+                android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- 动作槽 2 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="2dp">
+
+            <EditText
+                android:id="@+id/etDelay2"
+                android:layout_width="90dp"
+                android:layout_height="38dp"
+                android:inputType="number"
+                android:imeOptions="actionNext"
+                android:hint="延时ms"
+                android:textSize="11sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="6dp" />
+
+            <Spinner
+                android:id="@+id/spActCat2"
+                android:layout_width="110dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Spinner
+                android:id="@+id/spAct2"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <EditText
+                android:id="@+id/etActVal2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="numberSigned"
+                android:imeOptions="actionNext"
+                android:hint="动作2写入值（不用此槽则忽略）"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="8dp" />
+
+            <Spinner
+                android:id="@+id/spActEnum2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Button
+                android:id="@+id/btnBrowse2"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:text="浏览"
+                android:textSize="12sp"
+                android:visibility="gone"
+                android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <!-- 动作槽 3 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="2dp">
+
+            <EditText
+                android:id="@+id/etDelay3"
+                android:layout_width="90dp"
+                android:layout_height="38dp"
+                android:inputType="number"
+                android:imeOptions="actionNext"
+                android:hint="延时ms"
+                android:textSize="11sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="6dp" />
+
+            <Spinner
+                android:id="@+id/spActCat3"
+                android:layout_width="110dp"
+                android:layout_height="38dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Spinner
+                android:id="@+id/spAct3"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="8dp">
+
+            <EditText
+                android:id="@+id/etActVal3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="numberSigned"
+                android:imeOptions="actionDone"
+                android:hint="动作3写入值（不用此槽则忽略）"
+                android:textSize="13sp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_quaternary"
+                android:background="@drawable/shape_input"
+                android:padding="8dp" />
+
+            <Spinner
+                android:id="@+id/spActEnum3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/shape_input" />
+
+            <Button
+                android:id="@+id/btnBrowse3"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_marginStart="4dp"
+                android:text="浏览"
+                android:textSize="12sp"
+                android:visibility="gone"
+                android:textColor="@color/text_primary" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="写动作失败后的重试次数（间隔 500ms）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <EditText
+            android:id="@+id/etRetry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:imeOptions="actionDone"
+            android:hint="0~5，默认 0（不重试）"
+            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_quaternary"
+            android:background="@drawable/shape_input"
+            android:padding="8dp"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="触发后的冷却时间 ms（0=不冷却，防高频重复触发）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <EditText
+            android:id="@+id/etCooldown"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:imeOptions="actionDone"
+            android:hint="如 3000 = 触发后 3 秒内不再触发"
+            android:textSize="13sp"
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_quaternary"
+            android:background="@drawable/shape_input"
+            android:padding="8dp" />
+    </LinearLayout>
+</ScrollView>

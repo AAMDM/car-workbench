@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BtnBase 背景：涟漪 + 三态（常态/按压/禁用）
+     圆角 8dp；常态描边 stroke，按压描边点亮主色。 -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="@color/btn_ripple">
+
+    <item>
+        <selector>
+            <item android:state_pressed="true">
+                <shape>
+                    <solid android:color="@color/btn_pressed" />
+                    <corners android:radius="8dp" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="@color/brand_accent" />
+                </shape>
+            </item>
+            <item android:state_enabled="false">
+                <shape>
+                    <solid android:color="@color/btn_disabled" />
+                    <corners android:radius="8dp" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="@color/stroke" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <solid android:color="@color/btn_normal" />
+                    <corners android:radius="8dp" />
+                    <stroke
+                        android:width="1dp"
+                        android:color="@color/stroke" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+
+</ripple>

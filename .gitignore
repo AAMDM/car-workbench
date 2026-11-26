@@ -1,0 +1,16 @@
+# 构建产物
+build/
+app-debug.apk
+app-debug.apk.idsig
+*.apk
+
+# 签名密钥（不公开：覆盖安装签名身份）
+debug.keystore
+*.jks
+*.keystore
+
+# IDE / 本地配置
+local.properties
+.idea/
+*.iml
+.gradle/
