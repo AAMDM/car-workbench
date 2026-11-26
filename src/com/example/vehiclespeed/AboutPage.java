@@ -105,7 +105,58 @@ public final class AboutPage {
         addSep(c, box);
         box.addView(label(c, "本应用基于 GPL-3.0 开源，源码见官方仓库。", 12, false, 0),
                 spacing(c, 6));
+
+        // ---- 软件更新（v3.52：清单多源兜底 / 镜像下载 / sha256 校验 / 引擎静默安装） ----
+        addSep(c, box);
+        box.addView(label(c, "软件更新", 15, true, 0xFF26A6A6), spacing(c, 8));
+        tvUpdState = label(c, UpdateChecker.statusText(), 13, false, 0xFF667788);
+        box.addView(tvUpdState, spacing(c, 2));
+        LinearLayout uRow = new LinearLayout(c);
+        uRow.setOrientation(LinearLayout.HORIZONTAL);
+        android.widget.Button bChk = new android.widget.Button(c);
+        bChk.setText("检查更新");
+        bChk.setOnClickListener(v -> UpdateChecker.check(c));
+        uRow.addView(bChk);
+        final android.widget.TextView bSrc = new android.widget.TextView(c);
+        bSrc.setText("更新源: " + UpdateChecker.srcLabel(c));
+        bSrc.setTextSize(13);
+        bSrc.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        bSrc.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        bSrc.setOnClickListener(v -> {
+            UpdateChecker.cycleSrc(act, bSrc);
+            bSrc.setText("更新源: " + UpdateChecker.srcLabel(act));
+        });
+        uRow.addView(bSrc);
+        box.addView(uRow, spacing(c, 4));
+        UpdateChecker.uiHook = AboutPage::refreshUpdateUi;
+        refreshUpdateUi();
     }
+
+    /** 更新状态行刷新（UpdateChecker 回调，ui 线程） */
+    private static void refreshUpdateUi() {
+        TextView tv = tvUpdState;
+        if (tv == null) {
+            return;
+        }
+        try {
+            tv.setText(UpdateChecker.statusText());
+            int st = UpdateChecker.state;
+            boolean clickable = st == UpdateChecker.ST_AVAILABLE;
+            tv.setOnClickListener(clickable
+                    ? v -> {
+                        MainActivity a = AppCore.liveActivity() instanceof MainActivity
+                                ? (MainActivity) AppCore.liveActivity() : null;
+                        if (a != null) {
+                            UpdateChecker.downloadAndInstall(a);
+                        }
+                    } : null);
+            tv.setTextColor(clickable ? 0xFF4A9ED6
+                    : (st == UpdateChecker.ST_ERROR ? 0xFFD1522E : 0xFF667788));
+        } catch (Throwable ignore) {
+        }
+    }
+
+    private static TextView tvUpdState;
 
     /** 垂直间距（v3.51：正确做法——topMargin，替代误用的 addView 索引参数） */
     private static LinearLayout.LayoutParams spacing(android.content.Context c, int dp) {
