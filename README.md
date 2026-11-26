@@ -1,5 +1,15 @@
 # CarWorkbench 车控工作台
 
+> **作者**：AAMDM (Awang) · **联系**：QQ 341078694
+> **官方开源仓库（唯一发布渠道，永久免费）**：https://github.com/AAMDM/car-workbench
+> 本项目基于 **GPL-3.0** 开源（见 [LICENSE](LICENSE)），Copyright (C) 2026 AAMDM。
+
+## ⚠️ 反倒卖声明
+
+**如果你是花钱买来的，你被骗了。** 本应用永久免费开源，官方发布渠道仅有上述仓库。
+任何修改/再分发必须依据 GPL-3.0 **保留原作者署名并同样开源**；闭源售卖即侵权。
+App 内「关于」页内置签名防伪徽章：签名与官方不符的包会自动标注「非官方编译版（作者信息可能已被篡改）」。
+
 面向车机 Android 端的车控工作台应用（无 Gradle，纯 aapt2/javac/d8 命令行构建），通过常驻 root 引擎桥接车辆 HAL 属性，实现车控、行车记录仪、哨兵模式、自动化规则等能力。
 
 > 仅供学习研究使用。应用依赖特定车型的车辆属性（HZ_*）与引擎服务，在其他设备上运行需要适配。
@@ -11,7 +21,7 @@
 - **哨兵模式**：锁车自动开录、六步整备（关空调/HUD/仪表/副屏/灯光）、驻车保电心跳、解锁自动退出恢复
 - **盲区辅助**：转向灯联动后视窗画面，可独立开相机或借录制帧
 - **自动化**：规则引擎（事件→动作）、按键捕获绑定、属性订阅工具
-- **系统**：本地 ADB 协议客户端、引擎看门狗、悬浮球快捷菜单、日/夜主题、终端页（root shell）
+- **系统**：本地 ADB 协议客户端、引擎看门狗、悬浮球快捷菜单、日/夜主题、终端页（root shell）、关于页（签名防伪）
 
 ## 构建
 
@@ -21,7 +31,7 @@ bash build.sh
 # 产物：app-debug.apk
 ```
 
-签名密钥 `debug.keystore` 不入库，首次构建请自建：
+签名密钥 `debug.keystore` 不入库，首次构建请自建（自编译包的关于页会显示「社区编译版」，属正常现象）：
 
 ```bash
 keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
@@ -32,13 +42,18 @@ keytool -genkeypair -keystore debug.keystore -alias androiddebugkey \
 
 ```
 src/    Java 源码（com.example.vehiclespeed）
-res/    布局与资源
+res/    布局与资源（drawable-nodpi 含打赏码）
+docs/   文档素材
 aidl/   引擎桥接接口
 libs/   Shizuku / ZXing 等依赖 jar
 hidl-*  HIDL 相关
 ```
 
-## 安全说明
+## ☕ 打赏（自愿，不影响任何功能）
 
-- 应用申请相机、存储等权限用于录制功能；root 能力经由用户主动开启的引擎/ADB 通道
-- 不包含任何账号、密钥或遥测
+![微信打赏码](docs/donate-wechat.png)
+
+## 许可证
+
+GPL-3.0（见 [LICENSE](LICENSE) / [NOTICE.txt](NOTICE.txt)）。
+任何再分发必须保留原作者署名与本声明；修改版必须以 GPL-3.0 同样开源。

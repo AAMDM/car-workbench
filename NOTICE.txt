@@ -1,0 +1,14 @@
+CarWorkbench 车控工作台
+Copyright (C) 2026 AAMDM (Awang) — QQ 341078694
+官方仓库（唯一发布渠道）: https://github.com/AAMDM/car-workbench
+
+本程序基于 GPL-3.0 许可证发布（完整条款见 LICENSE）。
+
+再分发要求（GPL-3.0 约束）：
+1. 必须保留本声明、原作者署名与 LICENSE 全文；
+2. 修改版必须以 GPL-3.0 同样开源，禁止闭源分发/售卖；
+3. 篡改作者信息后分发（无论是否盈利）均构成侵权。
+
+App 内「关于」页含签名防伪徽章：签名证书 SHA-256 与官方一致
+（f3f4f450b750aa2214a0d4eb1d321d59a51f717b7fcd3daf0e2c0f690f3b7f09）
+方可显示「官方签名版」。
