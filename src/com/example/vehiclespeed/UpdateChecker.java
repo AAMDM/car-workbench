@@ -323,12 +323,13 @@ public final class UpdateChecker {
     }
 
     /**
-     * 竞速探针（v3.52r）：并行对各候选源发 Range 0-128KB 请求，返回最先传满
-     * （或耗时最短）的 URL；全部失败抛 IOException。
+     * 竞速探针（v3.52r3）：并行对各候选源做「首字节延迟」探测（GET 后收到第一块
+     * 数据即断开，衡量 DNS+TCP+TLS+响应链路），延迟最小者胜。
      */
     private static String racePick(java.util.List<String> cands) throws IOException {
         final String[] urls = cands.toArray(new String[0]);
         final long[] cost = new long[urls.length];
+        java.util.Arrays.fill(cost, Long.MAX_VALUE); // 未完成/失败 = 不可用（防 0 值误判）
         Thread[] ts = new Thread[urls.length];
         for (int i = 0; i < urls.length; i++) {
             final int idx = i;
@@ -337,7 +338,7 @@ public final class UpdateChecker {
         }
         for (Thread t : ts) {
             try {
-                t.join(15000); // 单源测速上限 15s
+                t.join(9000); // 并行探测，整体最多等 ~9s，不再让人感觉卡死
             } catch (InterruptedException ignore) {
             }
         }
@@ -351,32 +352,24 @@ public final class UpdateChecker {
             throw new IOException("测速失败：所有下载源均不可达");
         }
         AppCore.log("[更新] 测速完成，选用: " + host(urls[best]) + "（"
-                + cost[best] + "ms/128KB）");
+                + cost[best] + "ms 延迟）");
         return urls[best];
     }
 
-    /** 试传 128KB 计时（毫秒）；失败返回 Long.MAX_VALUE。 */
+    /** 首字节延迟探测（毫秒）：连上并收到第一批数据即断开；失败返回 Long.MAX_VALUE。 */
     private static long probe(String url) {
         long t0 = System.currentTimeMillis();
         try {
-            HttpURLConnection hc = open(url, 6000, 10000);
-            hc.setRequestProperty("Range", "bytes=0-131071");
+            HttpURLConnection hc = open(url, 4000, 4000);
             InputStream in = hc.getInputStream();
-            byte[] buf = new byte[16384];
-            long nTotal = 0;
-            int n;
-            while (nTotal < 131072 && (n = in.read(buf)) > 0) {
-                nTotal += n;
-            }
+            byte[] buf = new byte[8192];
+            int n = in.read(buf); // 第一块数据到达 = 链路可用
             try {
                 in.close();
             } catch (Throwable ignore) {
             }
             hc.disconnect();
-            if (nTotal < 131072) {
-                return Long.MAX_VALUE; // 文件必大于 128KB，没传满即失败
-            }
-            return System.currentTimeMillis() - t0;
+            return n > 0 ? System.currentTimeMillis() - t0 : Long.MAX_VALUE;
         } catch (Throwable t) {
             return Long.MAX_VALUE;
         }
