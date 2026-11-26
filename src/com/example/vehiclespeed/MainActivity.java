@@ -1132,6 +1132,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (localAdbBusy || AppCore.wdBusy) { // v3.43：看门狗重连中避让，防双通道
+            log("引擎重连进行中，请稍候…"); // v3.54：不再静默（曾致无日志排查困难）
             return;
         }
         localAdbBusy = true;

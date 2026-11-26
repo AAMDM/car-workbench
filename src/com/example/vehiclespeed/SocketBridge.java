@@ -53,6 +53,7 @@ public class SocketBridge implements IVehicleBridge {
     private void readLoop() {
         try {
             ls.sock().setSoTimeout(0);
+            ls.sock().setKeepAlive(true); // v3.54：TCP 保活兜底（系统级参数长，仅辅助）
             while (!closed) {
                 String line = ls.readLine();
                 if (line == null) {
@@ -290,6 +291,47 @@ public class SocketBridge implements IVehicleBridge {
     /** 主动关闭（不触发 Dead 回调） */
     public void close() {
         closed = true;
+        try {
+            ls.close();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * v3.54 探活：轻量调用（info）+ 短超时。用于看门狗识别「僵尸连接」——
+     * 长时间停放/进程冻结后 TCP 半开，读线程永久阻塞、socket EOF/RST 永远到不了，
+     * 常规 30s call 超时只抛异常不清状态。返回 false 即探活失败。
+     */
+    public boolean ping(int timeoutMs) {
+        if (closed) {
+            return false;
+        }
+        long id = seq.incrementAndGet();
+        Pending p = new Pending();
+        pend.put(id, p);
+        boolean ok;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("t", "call");
+            o.put("id", id);
+            o.put("m", "info");
+            o.put("a", new JSONArray());
+            ls.writeLine(o.toString());
+            ok = p.latch.await(timeoutMs, TimeUnit.MILLISECONDS) && p.err == null;
+        } catch (Throwable t) {
+            ok = false;
+        } finally {
+            pend.remove(id);
+        }
+        return ok;
+    }
+
+    /**
+     * v3.54 探活失败强杀：只关 socket（不置 closed）——读线程的阻塞 read 立刻
+     * 抛异常退出，走 readLoop 的 unexpected 分支 → Dead 回调 → AppCore.onEngineDead
+     * 清状态 → 看门狗下个节拍正常重连。在途调用的 pend 由 readLoop 统一释放。
+     */
+    public void forceKill() {
         try {
             ls.close();
         } catch (Throwable ignored) {

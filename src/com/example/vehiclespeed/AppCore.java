@@ -314,6 +314,18 @@ public final class AppCore {
     private static void wdTick() {
         if (bound && bridge != null) {
             wdDelay = 30_000L; // 连接健康 → 回归常规节拍
+            // v3.54：僵尸连接探活——长时间停放/冻结后半开 socket 的读线程永久阻塞，
+            // onEngineDead 永不触发，本看门狗的标志位判定会永远误判「健康」。
+            // 每个健康节拍做一次短超时探活，失败强杀 socket 走正常断开链。
+            if (bridge instanceof SocketBridge) {
+                final SocketBridge sb = (SocketBridge) bridge;
+                exe.execute(() -> {
+                    if (!sb.ping(4000)) {
+                        log("看门狗：探活超时，判定僵尸连接，强制断开重连");
+                        sb.forceKill(); // 读线程立刻解除阻塞 → onEngineDead → 下节拍重连
+                    }
+                });
+            }
             return;
         }
         if (wdBusy || MainActivity.adbConnecting()) {
