@@ -4,7 +4,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * v3.48 关于页（对话框形态，零布局 XML）：
+ * v3.48 关于页 → v3.51 改为 App 内导航页（pageAbout/llAbout，零对话框零闪退）：
  * 作者信息 / 官方渠道 / 签名防伪徽章 / 打赏码 / GPL 声明。
  *
  * 防篡改设计（防「改掉作者信息再分发」）：
@@ -28,8 +28,10 @@ public final class AboutPage {
     }
 
     /**
-     * v3.50：关于改为 App 内导航页（不再用 AlertDialog——悬浮球/任何入口都零闪退）。
-     * 每次进入页面重建内容（幂等）。
+     * v3.50：关于改为 App 内导航页（不再用 AlertDialog）。
+     * v3.51 修复闪退：之前用 box.addView(view, dp值) 当「间距」——实际上
+     * addView(View, int) 的 int 是插入位置索引，越界即 IndexOutOfBoundsException
+     * （v3.48~v3.50 一直闪退的真正原因）。现在统一用带 topMargin 的 LayoutParams。
      */
     public static void render(final MainActivity act) {
         LinearLayout box = (LinearLayout) act.findViewById(R.id.llAbout);
@@ -37,55 +39,81 @@ public final class AboutPage {
             return;
         }
         box.removeAllViews();
+        try {
+            build(act, box);
+        } catch (Throwable t) {
+            // 防御：任何渲染异常都不允许带崩 App（页面降级为基础信息）
+            box.removeAllViews();
+            box.addView(label(act, "车控工作台 CarWorkbench", 20, true, 0xFF26A6A6));
+            box.addView(label(act, AUTHOR + "　" + CONTACT, 14, false, 0));
+            box.addView(label(act, "官方仓库: " + REPO, 13, false, 0xFF4A9ED6));
+            box.addView(label(act, "（页面渲染异常: " + t.getMessage() + "）", 12, false,
+                    0xFFD1522E));
+        }
+    }
+
+    private static void build(final MainActivity act, LinearLayout box) {
         final android.content.Context c = act;
         int pad = dp(c, 20);
         box.setPadding(pad, pad, pad, pad);
 
         // ---- 标题区 ----
         box.addView(label(c, "车控工作台 CarWorkbench", 20, true, 0xFF26A6A6));
-        box.addView(label(c, versionLine(c), 13, false, 0), dp(c, 4));
+        box.addView(label(c, versionLine(c), 13, false, 0), spacing(c, 4));
 
         // ---- 签名防伪徽章 ----
         String sig = sigSha256(c);
         boolean official = OFFICIAL_SIG_SHA256.equals(sig);
-        TextView badge = label(c, official
+        box.addView(label(c, official
                         ? "✓ 官方签名版（作者信息可信）"
                         : "⚠ 非官方编译版：签名与官方不符，作者信息可能已被篡改，请从官方仓库获取",
-                13, true, official ? 0xFF2E9E5B : 0xFFD1522E);
-        box.addView(badge, dp(c, 10));
+                13, true, official ? 0xFF2E9E5B : 0xFFD1522E), spacing(c, 10));
 
         // ---- 作者与官方渠道 ----
         addSep(c, box);
-        box.addView(label(c, "作者 / 联系", 15, true, 0xFF26A6A6), dp(c, 8));
+        box.addView(label(c, "作者 / 联系", 15, true, 0xFF26A6A6), spacing(c, 8));
         box.addView(label(c, AUTHOR + "　" + CONTACT, 14, false, 0));
-        TextView repo = label(c, "官方开源仓库（唯一发布渠道 · 永久免费）\n" + REPO, 14, false, 0xFF4A9ED6);
+        TextView repo = label(c, "官方开源仓库（唯一发布渠道 · 永久免费）\n" + REPO,
+                14, false, 0xFF4A9ED6);
         repo.setOnClickListener(v -> openRepo(c));
-        box.addView(repo, dp(c, 4));
+        box.addView(repo, spacing(c, 4));
 
         // ---- 反倒卖声明 ----
         addSep(c, box);
-        box.addView(label(c, "⚠ 反倒卖声明", 15, true, 0xFFD1522E), dp(c, 8));
+        box.addView(label(c, "⚠ 反倒卖声明", 15, true, 0xFFD1522E), spacing(c, 8));
         box.addView(label(c, "如果你是花钱买来的，你被骗了——本应用永久免费开源。\n"
                 + "任何修改/再分发必须依据 GPL-3.0 保留原作者署名并同样开源；"
-                + "闭源售卖即侵权。发现倒卖请到官方仓库举报。", 13, false, 0), dp(c, 4));
+                + "闭源售卖即侵权。发现倒卖请到官方仓库举报。", 13, false, 0), spacing(c, 4));
 
         // ---- 打赏 ----
         addSep(c, box);
-        box.addView(label(c, "☕ 请作者喝杯奶茶（自愿，不影响任何功能）", 15, true, 0xFF26A6A6), dp(c, 8));
+        box.addView(label(c, "☕ 请作者喝杯奶茶（自愿，不影响任何功能）", 15, true,
+                0xFF26A6A6), spacing(c, 8));
         try {
             android.widget.ImageView iv = new android.widget.ImageView(c);
             iv.setImageResource(R.drawable.donate_wechat);
             iv.setAdjustViewBounds(true);
             iv.setMaxWidth(dp(c, 260));
-            box.addView(iv, dp(c, 6));
-            box.addView(label(c, "微信扫码 · 谢谢支持 ♡", 12, false, 0), dp(c, 2));
+            box.addView(iv, spacing(c, 6));
+            box.addView(label(c, "微信扫码 · 谢谢支持 ♡", 12, false, 0), spacing(c, 2));
         } catch (Throwable ignore) {
-            box.addView(label(c, "打赏码资源缺失（此为社区编译包的特征之一）", 12, false, 0xFFD1522E));
+            box.addView(label(c, "打赏码资源缺失（此为社区编译包的特征之一）", 12, false,
+                    0xFFD1522E));
         }
 
         // ---- 许可证 ----
         addSep(c, box);
-        box.addView(label(c, "本应用基于 GPL-3.0 开源，源码见官方仓库。", 12, false, 0), dp(c, 6));
+        box.addView(label(c, "本应用基于 GPL-3.0 开源，源码见官方仓库。", 12, false, 0),
+                spacing(c, 6));
+    }
+
+    /** 垂直间距（v3.51：正确做法——topMargin，替代误用的 addView 索引参数） */
+    private static LinearLayout.LayoutParams spacing(android.content.Context c, int dp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(c, dp);
+        return lp;
     }
 
     private static String versionLine(android.content.Context c) {
@@ -102,8 +130,12 @@ public final class AboutPage {
     private static String sigSha256(android.content.Context c) {
         try {
             android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(
-                    c.getPackageName(), android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                    c.getPackageName(),
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
             android.content.pm.SigningInfo si = pi.signingInfo;
+            if (si == null) {
+                return null;
+            }
             android.content.pm.Signature[] sigs = si.hasMultipleSigners()
                     ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
             if (sigs == null || sigs.length == 0) {
