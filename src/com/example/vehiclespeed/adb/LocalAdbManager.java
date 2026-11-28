@@ -344,6 +344,7 @@ public final class LocalAdbManager {
             JSONObject h = new JSONObject();
             h.put("t", "hello");
             h.put("token", token);
+            h.put("pid", android.os.Process.myPid()); // v3.55：引擎 trace 记录连接方，便于定位多连接互踢
             ls.writeLine(h.toString());
             s.setSoTimeout(4000);
             String line = ls.readLine();

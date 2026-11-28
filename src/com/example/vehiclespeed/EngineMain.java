@@ -120,6 +120,9 @@ public final class EngineMain {
                 LineSocket old = active;
                 active = ls;
                 if (old != null && old != ls) {
+                    // v3.55：顶人必留痕——排查双进程互踢的关键证据
+                    Trace.write("引擎：新客户端(pid=" + h.optInt("pid")
+                            + ")接入，顶掉旧连接");
                     try {
                         old.close();
                     } catch (Throwable ignored) {
@@ -141,7 +144,8 @@ public final class EngineMain {
                 } catch (Throwable t) {
                     Trace.write("事件通道自动挂载失败: " + t);
                 }
-                Trace.write("App 已连接（引擎通道就绪）");
+                Trace.write("App 已连接（引擎通道就绪，客户端 pid="
+                        + h.optInt("pid") + "）");
                 while (running) {
                     String line = ls.readLine();
                     if (line == null) {
