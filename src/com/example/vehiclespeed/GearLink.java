@@ -51,6 +51,7 @@ public final class GearLink {
         SentryPrefs.setDcGearLink(c, on);
         enabled = on;
         if (on) {
+            DcPStop.setEnabled(c, false); // v3.56 互斥：P档自动停录（只停不开）与联动语义冲突
             AppCore.subAdd("gearlink", new long[]{P_GEAR});
             AppCore.log("[档位联动] 已开启（非P开录 · P停录），读取当前档位…");
             syncOnce();

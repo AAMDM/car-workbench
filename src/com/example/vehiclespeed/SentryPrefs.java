@@ -126,6 +126,21 @@ public final class SentryPrefs {
                 .putBoolean(KEY_DC_GEAR_LINK, on).apply();
     }
 
+    // ---- v3.56 行车记录仪 P 档自动停录 ----
+
+    private static final String KEY_DC_P_STOP = "dc_p_stop"; // 手动录制 · 回P自动结束
+
+    /** P 档自动停录：false=关（默认）true=手动录制挂 P 后自动停（与档位联动互斥） */
+    public static boolean dcPStop(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .getBoolean(KEY_DC_P_STOP, false);
+    }
+
+    public static void setDcPStop(Context c, boolean on) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_DC_P_STOP, on).apply();
+    }
+
     public static void setQuadAspect(Context c, int aspect) {
         c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_QUAD_ASPECT, aspect).apply();

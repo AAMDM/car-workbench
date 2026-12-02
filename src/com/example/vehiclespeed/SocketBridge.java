@@ -96,6 +96,11 @@ public class SocketBridge implements IVehicleBridge {
                 }
             } else if ("req".equals(t)) {
                 handleReq(o);
+            } else if ("bye".equals(t)) {
+                // v3.56：引擎拒绝本端（现有客户端活跃期）。随后引擎关 socket → EOF →
+                // onEngineDead → 看门狗按退避节奏重试，待对方真正死亡后接管，不会风暴
+                AppCore.log("⚠ 引擎暂拒本端连接（" + o.optString("e")
+                        + "），看门狗将退避重试");
             }
         } catch (Throwable ignored) {
         }

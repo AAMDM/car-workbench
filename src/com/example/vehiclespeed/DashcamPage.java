@@ -26,6 +26,7 @@ public final class DashcamPage {
     static TextView tvDcStatus, tvDcHint;
     static Button btnDcMaster;
     static Button btnDcGearLink; // v3.46：档位联动开关（非P开录 · P停录）
+    static Button btnDcPStop;    // v3.56：P档自动停录开关（手动录制 · 回P自动结束，与联动互斥）
     static android.widget.Spinner spDcSeg, spDcTier;
 
     static volatile boolean dcActive;      // 引擎归属标记（行车记录仪 vs 哨兵）
@@ -48,12 +49,19 @@ public final class DashcamPage {
         tvDcHint = (TextView) act.findViewById(R.id.tvDcHint);
         btnDcMaster = (Button) act.findViewById(R.id.btnDcMaster);
         btnDcGearLink = (Button) act.findViewById(R.id.btnDcGearLink); // v3.46
+        btnDcPStop = (Button) act.findViewById(R.id.btnDcPStop); // v3.56
         spDcSeg = (android.widget.Spinner) act.findViewById(R.id.spDcSeg);
         spDcTier = (android.widget.Spinner) act.findViewById(R.id.spDcTier);
         btnDcMaster.setOnClickListener(v -> toggle(act));
         btnDcGearLink.setOnClickListener(v -> { // v3.46：档位联动开关
             GearLink.setEnabled(act, !GearLink.isEnabled());
             applyGearLinkBtn();
+            applyPStopBtn(); // v3.56：互斥联动后同步刷新另一开关
+        });
+        btnDcPStop.setOnClickListener(v -> { // v3.56：P档自动停录开关
+            DcPStop.setEnabled(act, !DcPStop.isEnabled());
+            applyPStopBtn();
+            applyGearLinkBtn(); // 互斥联动后同步刷新另一开关
         });
 
         // 分段时长（独立于哨兵）
@@ -113,12 +121,26 @@ public final class DashcamPage {
                 : tvDcStatus != null ? tvDcStatus.getCurrentTextColor() : 0xFFCCCCCC);
     }
 
+    /** v3.56：P档自动停录按钮文案（recreate 后 init 幂等重读静态开关状态） */
+    private static void applyPStopBtn() {
+        if (btnDcPStop == null) {
+            return;
+        }
+        boolean on = DcPStop.isEnabled();
+        btnDcPStop.setText(on
+                ? "P档自动停录：开（手动录制 · 回P自动结束）"
+                : "P档自动停录：关（手动录制 · 回P自动结束）");
+        btnDcPStop.setTextColor(on ? 0xFF26C6DA
+                : tvDcStatus != null ? tvDcStatus.getCurrentTextColor() : 0xFFCCCCCC);
+    }
+
     /** 进页/状态变化刷新（幂等；引擎状态权威在 AppCore/dcActive） */
     static void refresh(MainActivity act) {
         if (tvDcStatus == null) {
             return;
         }
         applyGearLinkBtn(); // v3.46：联动按钮状态随刷新
+        applyPStopBtn(); // v3.56：P档自动停录按钮状态随刷新
         // v3.40：档位双向联动——与哨兵页共用 quad_res 键，进页时同步显示
         //（先比对再设，防 onItemSelected 回写循环）
         if (spDcTier != null) {

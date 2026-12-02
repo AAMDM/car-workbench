@@ -317,8 +317,10 @@ public final class LocalAdbManager {
         }
     }
 
-    /** v1.62 快速路径：用 App 侧缓存的 token 直探引擎；null = 不在线，转慢路径 */
-    private static LineSocket probeCached(Context ctx, AdbClient.Log log) {
+    /** v1.62 快速路径：用 App 侧缓存的 token 直探引擎；null = 不在线，转慢路径。
+     *  v3.56：引擎忙（另一客户端活跃）时抛 EngineBusyException，向上退避。 */
+    private static LineSocket probeCached(Context ctx, AdbClient.Log log)
+            throws EngineBusyException {
         String cached = tokenCache(ctx);
         if (cached == null) {
             return null;
@@ -334,8 +336,20 @@ public final class LocalAdbManager {
         return ls;
     }
 
-    /** 连接引擎 socket + hello 认证；null = 引擎不可用（未运行/令牌不符/超时） */
-    private static LineSocket probe(String token, AdbClient.Log log) {
+    /** v3.56：引擎活跃保护拒绝专用异常（区别于普通连接失败——后者必须返回 null
+     *  走自举/重建路径，本异常则必须向上退避重试、绝不能触发 pkill） */
+    static final class EngineBusyException extends java.io.IOException {
+        EngineBusyException(String m) {
+            super(m);
+        }
+    }
+
+    /** 连接引擎 socket + hello 认证；null = 引擎不可用（未运行/令牌不符/超时）。
+     *  v3.56：引擎活跃保护拒绝（bye）时抛 EngineBusyException —— 引擎活着、
+     *  被另一客户端占用，上层必须退避重试；绝不能返回 null 走 pkill 重建
+     *  （重建会杀死现役客户端的连接，把「拒绝」变成新的互踢循环）。 */
+    private static LineSocket probe(String token, AdbClient.Log log)
+            throws EngineBusyException {
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress("127.0.0.1", ENGINE_PORT), 1500);
@@ -353,6 +367,13 @@ public final class LocalAdbManager {
                 return null;
             }
             JSONObject w = new JSONObject(line);
+            if ("bye".equals(w.optString("t"))) {
+                // v3.56：引擎活跃保护拒绝（见方法注释），向调用方标记 engine_busy
+                log.log("引擎忙（现有客户端活跃），本端退避重试");
+                s.close();
+                throw new EngineBusyException(
+                        "engine_busy: " + w.optString("e"));
+            }
             if (!"welcome".equals(w.optString("t"))) {
                 log.log("引擎令牌不符（残留旧引擎），将清理重建");
                 s.close();
@@ -362,6 +383,13 @@ public final class LocalAdbManager {
             log.log("✓ 引擎 socket 已连接 uid=" + w.optInt("uid") + " pid=" + w.optInt("pid")
                     + " 引擎v" + w.optInt("v"));
             return ls;
+        } catch (EngineBusyException busy) {
+            // engine_busy 透传（绝不能吞成 null 触发 pkill 重建）
+            try {
+                s.close();
+            } catch (Exception ignored) {
+            }
+            throw busy;
         } catch (Exception e) {
             try {
                 s.close();

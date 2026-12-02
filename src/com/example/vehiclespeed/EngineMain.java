@@ -29,6 +29,9 @@ public final class EngineMain {
     static final int PORT = 15730;
     /** 引擎协议版本（对应 Shizuku 通道 buildUserServiceArgs().version=23 的等位自增） */
     static final int ENGINE_VERSION = 24;
+    /** v3.56 活跃宽限：现有客户端空闲低于该值视为存活，拒绝新连接而非顶掉。
+     *  活跃客户端 v3.54 起每 30s 必有一次探活 info + 事件流量，40s 取足余量。 */
+    static final long ACTIVE_GRACE_MS = 40_000L;
 
     public static void main(String[] args) {
         Thread.setDefaultUncaughtExceptionHandler((t, e) ->
@@ -72,6 +75,8 @@ public final class EngineMain {
         private final AtomicLong reqSeq = new AtomicLong();
         private final ConcurrentHashMap<Long, PendingBool> reqPend = new ConcurrentHashMap<>();
         private volatile LineSocket active;
+        /** v3.56：active 槽最近一次收到数据的时刻（ uptime 无关，用墙钟） */
+        private volatile long activeLastData;
         private volatile boolean running = true;
 
         EngineServer(String token, RootVehicleService svc) {
@@ -116,13 +121,29 @@ public final class EngineMain {
                     }
                     return;
                 }
-                // 认证通过：顶掉旧客户端（App 重开场景）
+                // 认证通过：接管 active 槽（App 重开场景顶掉旧连接）
                 LineSocket old = active;
+                long idle = old == null || old == ls
+                        ? Long.MAX_VALUE
+                        : System.currentTimeMillis() - activeLastData;
+                if (old != null && old != ls && idle < ACTIVE_GRACE_MS) {
+                    // v3.56 防互踢：现有客户端仍在活跃期（v3.54 起每 ≤30s 有探活流量），
+                    // 新连接一律拒绝而非顶掉——双进程/残留实例从此无法互踢成死循环，
+                    // 新连接方收到 bye 后由其看门狗退避重试，待现役方真正死亡再接管。
+                    Trace.write("引擎：拒绝新客户端(pid=" + h.optInt("pid")
+                            + ")，现有客户端活跃（空闲 " + idle + "ms）");
+                    try {
+                        ls.writeLine("{\"t\":\"bye\",\"e\":\"engine busy: another client active\"}");
+                    } catch (Throwable ignored) {
+                    }
+                    return;
+                }
                 active = ls;
+                activeLastData = System.currentTimeMillis();
                 if (old != null && old != ls) {
-                    // v3.55：顶人必留痕——排查双进程互踢的关键证据
-                    Trace.write("引擎：新客户端(pid=" + h.optInt("pid")
-                            + ")接入，顶掉旧连接");
+                    // 空闲超宽限期 = 半开死链，正常接管
+                    Trace.write("引擎：新客户端(pid=" + h.optInt("pid") + ")接入，旧连接空闲 "
+                            + idle + "ms（超宽限，判定死链），顶掉");
                     try {
                         old.close();
                     } catch (Throwable ignored) {
@@ -151,6 +172,7 @@ public final class EngineMain {
                     if (line == null) {
                         break;
                     }
+                    activeLastData = System.currentTimeMillis(); // v3.56：活跃度打点
                     handleLine(ls, line);
                 }
             } catch (Throwable t) {

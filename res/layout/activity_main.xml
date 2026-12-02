@@ -1840,6 +1840,13 @@
                     android:layout_marginTop="6dp"
                     android:text="档位联动：关（非P开录 · P停录）" />
 
+                <Button
+                    android:id="@+id/btnDcPStop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="P档自动停录：关（手动录制 · 回P自动结束）" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

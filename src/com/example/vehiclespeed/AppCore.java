@@ -42,6 +42,7 @@ public final class AppCore {
         sCtx = ctx.getApplicationContext();
         startWatchdog(); // v3.43：引擎看门狗（进程级，init 幂等调用一次）
         GearLink.init(sCtx); // v3.46：记录仪档位联动恢复（prefs 开 → 常驻登记订阅）
+        DcPStop.init(sCtx); // v3.56：P档自动停录恢复（手动录制防忘关，与联动互斥）
     }
 
     public static android.content.Context ctx() {
@@ -101,6 +102,11 @@ public final class AppCore {
             // 订阅合并里含 gearlink 的 557844012 时才解析到值，盲区拦截/Activity 生死不影响
             try {
                 GearLink.onGearEvent(json);
+            } catch (Throwable ignore) {
+            }
+            // v3.56：P档自动停录进程级直调（GearLink 同模式）
+            try {
+                DcPStop.onGearEvent(json);
             } catch (Throwable ignore) {
             }
             // v3.47：哨兵 P8 状态机进程级直调（GearLink 同模式）——
