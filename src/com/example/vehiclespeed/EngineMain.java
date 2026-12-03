@@ -261,6 +261,10 @@ public final class EngineMain {
             }
             if ("fsRm".equals(m)) return svc.fsRm(a.getString(0), a.getString(1));
             if ("shell".equals(m)) return svc.shell(a.getString(0));
+            // v3.57 工具页测试功能：AVAS 限速解除（引擎侧循环，纯手动不持久）
+            if ("avasLimiterStart".equals(m)) return AvasLimiter.start();
+            if ("avasLimiterStop".equals(m)) return AvasLimiter.stop();
+            if ("avasLimiterStatus".equals(m)) return AvasLimiter.status();
             if ("destroy".equals(m)) {
                 // 先回包再退场（System.exit 会直接断流）
                 new Thread(() -> {

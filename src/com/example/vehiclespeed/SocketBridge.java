@@ -169,6 +169,12 @@ public class SocketBridge implements IVehicleBridge {
         return p.ret;
     }
 
+    /** v3.57 测试直调口：不走 AIDL 接口的方法名直调（AVAS 限速解除等测试功能）。
+     *  仅在 ADB 引擎通道（SocketBridge）下可用；Shizuku binder 通道不支持。 */
+    public String rawCall(String m, Object... a) throws RemoteException {
+        return call(m, a);
+    }
+
     // ---------------- IVehicleBridge（与 AIDL 代理同语义，方法名=分发键） ----------------
 
     @Override
