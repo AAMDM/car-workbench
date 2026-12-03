@@ -188,7 +188,11 @@ public final class QuickOps {
             return;
         }
         int nv = p(c).getInt("st_" + id, 0) == 0 ? 1 : 0;
-        final String name = label(id, nv);
+        // v3.60：limiter 日志文案=本次执行的动作（nv=1 执行解除 / nv=0 执行恢复），
+        // 其余按钮沿用「执行后状态」约定；按钮文本仍由 label() 按 st 渲染（下一步动作）
+        final String name = "limiter".equals(id)
+                ? (nv == 1 ? "限速：解除" : "限速：恢复")
+                : label(id, nv);
         AppCore.exe.execute(() -> {
             String r = null;
             boolean ok = false;
