@@ -117,14 +117,32 @@ public final class AvasLimiter {
         return (android.os.SystemClock.elapsedRealtime() - startTs) / 60000L;
     }
 
-    /** 读 mixer 当前值：兼容新版（tinymix get 名）/旧版（tinymix 名）两种语法 */
+    /** 读 mixer 当前值。
+     *  v3.58 实测修正：该车 tinymix 为旧版语法（tinymix 名 → "名: 值 (dsrange ..)"）。
+     *  旧版对 "tinymix get 名" 会把 get 当控件名、exit 0 且无输出——
+     *  此前 "get || 旧版" 的回退永不触发（|| 只看退出码）→ 原值恒读空；
+     *  且旧解析取行尾数字，会被 dsrange 上限 268435455 干扰。两处均已修。 */
     private static String readMix(String name) {
         try {
-            String r = exec("tinymix get " + name
-                    + " 2>/dev/null || tinymix " + name + " 2>/dev/null");
-            // 输出形态不定（"Avas_Speed: 75" / "> 75" / "75"）——取末尾数字
+            String r = exec("tinymix " + name + " 2>/dev/null"); // 旧版语法（实测可用）
+            if (r.isEmpty()) {
+                r = exec("tinymix get " + name + " 2>/dev/null"); // 兼容新版 tinymix
+            }
+            if (r.isEmpty()) {
+                return null;
+            }
+            // 形态 "Avas_Speed: 20 (dsrange 0->268435455)"——优先取冒号后的值，
+            // 杜绝把 dsrange 上限当原值写回
             java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile("(\\d+)\\s*$").matcher(r);
+                    .compile(":\\s*(\\d+)").matcher(r);
+            if (m.find()) {
+                return m.group(1);
+            }
+            m = java.util.regex.Pattern.compile("(\\d+)\\s*\\)").matcher(r); // "20 (dsrange..)" 形态
+            if (m.find()) {
+                return m.group(1);
+            }
+            m = java.util.regex.Pattern.compile("(\\d+)\\s*$").matcher(r); // 裸数字形态
             return m.find() ? m.group(1) : null;
         } catch (Throwable t) {
             return null;
