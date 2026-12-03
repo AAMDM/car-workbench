@@ -542,7 +542,29 @@ public class MainActivity extends Activity {
         etPropValue = (android.widget.EditText) findViewById(R.id.etPropValue);
         ((Button) findViewById(R.id.btnPropGet)).setOnClickListener(v -> PropLabPage.runPropGet(this));
         ((Button) findViewById(R.id.btnPropSet)).setOnClickListener(v -> PropLabPage.runPropSetExperiment(this));
-        TestToolsPage.init(this); // v3.57 工具页测试卡（KTV 模式 / AVAS 限速解除）
+        // v3.59 AVAS 循环间隔设置（工具页，改完即时保存；配合面板「限速」按钮）
+        final android.widget.EditText etAvasInt =
+                (android.widget.EditText) findViewById(R.id.etAvasInterval);
+        etAvasInt.setText(QuickOps.intervalSecText(this));
+        etAvasInt.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c2) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c2) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                try {
+                    double sec = Double.parseDouble(s.toString().trim());
+                    QuickOps.setIntervalMs(getApplicationContext(),
+                            (int) Math.round(sec * 1000));
+                } catch (Throwable ignored) { // 空值/非法输入不保存，等合法再写
+                }
+            }
+        });
         ((Button) findViewById(R.id.btnClear)).setOnClickListener(v -> tvLog.setText(""));
         ((Button) findViewById(R.id.btnCopy)).setOnClickListener(v -> copyLog());
         // 顶栏（UI-2）：退出保留双语义弹窗；重启 = 重启 App 进程（引擎不受影响）

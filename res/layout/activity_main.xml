@@ -898,89 +898,45 @@
                         android:textColor="@color/text_quaternary" />
                 </LinearLayout>
 
-                <!-- v3.57 测试卡①：KTV 模式（settings global android.car.HOZON_KTV_MODE） -->
+                <!-- v3.59 AVAS 循环间隔设置（配合面板「限速」按钮；解除时随 start 传给引擎一次） -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:layout_marginBottom="3dp">
+                    android:layout_marginBottom="2dp">
 
                     <TextView
-                        android:id="@+id/tvKtvStatus"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="KTV 模式：点「读取状态」查询"
-                        android:textSize="10sp"
+                        android:text="AVAS 循环间隔（秒）"
+                        android:textSize="11sp"
                         android:textColor="@color/text_secondary" />
 
-                    <Button
-                        android:id="@+id/btnKtvOn"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="KTV 开"
+                    <EditText
+                        android:id="@+id/etAvasInterval"
+                        android:layout_width="72dp"
+                        android:layout_height="40dp"
+                        android:hint="1.0"
                         android:textSize="11sp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:layout_marginEnd="4dp" />
-
-                    <Button
-                        android:id="@+id/btnKtvOff"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="KTV 关"
-                        android:textSize="11sp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:layout_marginEnd="4dp" />
-
-                    <Button
-                        android:id="@+id/btnKtvGet"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="读取状态"
-                        android:textSize="11sp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp" />
+                        android:singleLine="true"
+                        android:inputType="numberDecimal"
+                        android:background="@drawable/shape_input"
+                        android:textColor="@color/text_secondary"
+                        android:textColorHint="@color/text_quaternary"
+                        android:gravity="center"
+                        android:paddingStart="4dp"
+                        android:paddingEnd="4dp" />
                 </LinearLayout>
 
-                <!-- v3.57 测试卡②：AVAS 限速解除（引擎每秒重写 tinymix，纯手动不持久） -->
-                <LinearLayout
+                <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginBottom="4dp">
-
-                    <TextView
-                        android:id="@+id/tvAvasStatus"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="限速：未解除（手动功能，重启后失效）"
-                        android:textSize="10sp"
-                        android:textColor="@color/text_secondary" />
-
-                    <Button
-                        android:id="@+id/btnAvasRelease"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="解除限速"
-                        android:textSize="11sp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:layout_marginEnd="4dp" />
-
-                    <Button
-                        android:id="@+id/btnAvasRestore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:text="恢复限速"
-                        android:textSize="11sp"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp" />
-                </LinearLayout>
+                    android:text="限速解除循环的重写间隔，下限 0.2s；解除中修改不生效，恢复后重新解除即可"
+                    android:textSize="9sp"
+                    android:textColor="@color/text_quaternary"
+                    android:layout_marginBottom="4dp" />
 
                 <!-- 日志区：weight=1 占工具页剩余空间 -->
                 <ScrollView

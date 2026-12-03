@@ -261,8 +261,12 @@ public final class EngineMain {
             }
             if ("fsRm".equals(m)) return svc.fsRm(a.getString(0), a.getString(1));
             if ("shell".equals(m)) return svc.shell(a.getString(0));
-            // v3.57 工具页测试功能：AVAS 限速解除（引擎侧循环，纯手动不持久）
-            if ("avasLimiterStart".equals(m)) return AvasLimiter.start();
+            // v3.59 工具页测试功能：AVAS 限速解除（引擎侧循环，纯手动不持久）。
+            // start 带循环间隔毫秒参数（App 解除时传一次，循环内零读取）
+            if ("avasLimiterStart".equals(m)) {
+                long itv = (a != null && a.length() > 0) ? a.optLong(0, 1000L) : 1000L;
+                return AvasLimiter.start(itv);
+            }
             if ("avasLimiterStop".equals(m)) return AvasLimiter.stop();
             if ("avasLimiterStatus".equals(m)) return AvasLimiter.status();
             if ("destroy".equals(m)) {

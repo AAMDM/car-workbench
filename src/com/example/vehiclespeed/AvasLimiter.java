@@ -2,52 +2,57 @@ package com.example.vehiclespeed;
 
 import org.json.JSONObject;
 
-/** v3.57 AVAS 限速解除（引擎侧测试功能，纯手动、不持久化）。
+/** v3.59 AVAS 限速解除（引擎侧测试功能，纯手动、不持久化）。
  *
- * 背景：车机音控侧会周期性回写 AVAS mixer（Avas_Speed/Avas_Gear 挂限速逻辑），
- * 单次 tinymix 写入会被复位 → 引擎常驻线程每 1s 重写一次
- * （tinymix Avas_Speed 0; tinymix Avas_Gear 1000）。
- *
- * 生命周期（按用户要求，刻意不持久）：
- * - 解除 = 先 tinymix 读原始值（仅内存留存），再起 daemon 循环每 1s 重写
- * - 恢复 = 停循环 + 写回原始值（原值没读到则只停循环）
- * - 引擎进程死亡循环自动停（fail-safe 回安全侧）；车机/引擎重启后回到未解除态，
- *   需在工具页手动再解除
+ * 行为：
+ * - 解除 start(intervalMs)：读一次 Avas_Speed / Avas_Gear 原始输出（原样带回 App 打日志，
+ *   纯记录不解析）→ 一次性写 tinymix Avas_Mode 0 → 起循环每 intervalMs 重写
+ *   Avas_Speed 0 + Avas_Gear 1000（间隔由 App 传参，引擎存局部变量，循环零读取开销）
+ * - 恢复 stop()：只停循环，不写回任何值（音控自行回写复位）
+ * - 生命周期：引擎进程死亡循环自动停（fail-safe 回安全侧）；车机/引擎重启后回到
+ *   未解除态，需手动再解除。间隔在解除中修改不生效（参数只在解除时传入一次）。
  */
 public final class AvasLimiter {
 
-    private static final long INTERVAL_MS = 1000L;
-    private static final String RELEASE_CMD = "tinymix Avas_Speed 0; tinymix Avas_Gear 1000";
+    private static final long MIN_INTERVAL_MS = 200L;
+    private static final long MAX_INTERVAL_MS = 60_000L;
 
     private static volatile Thread loop;
     private static volatile long startTs;
-    private static volatile String origSpeed;  // null = 未读到原值
-    private static volatile String origGear;
+    private static volatile long intervalMs = 1000L;
+    /** 解除瞬间捕获的原始输出（原样带回，纯记录） */
+    private static volatile String origSpeedRaw = "";
+    private static volatile String origGearRaw = "";
 
     private AvasLimiter() {
     }
 
-    /** 解除：捕获原值 → 起循环。幂等（重复调用返回 already） */
-    static synchronized String start() {
+    /** 解除：记录原值 → 写 Avas_Mode 0 → 起循环。幂等（already 时维持原间隔） */
+    static synchronized String start(long itvMs) {
         try {
             JSONObject o = new JSONObject();
             if (loop != null) {
                 o.put("ok", true).put("already", true)
+                        .put("intervalMs", intervalMs)
                         .put("minutes", runningMinutes());
                 return o.toString();
             }
-            origSpeed = readMix("Avas_Speed");
-            origGear = readMix("Avas_Gear");
+            intervalMs = Math.max(MIN_INTERVAL_MS, Math.min(MAX_INTERVAL_MS, itvMs));
+            origSpeedRaw = exec("tinymix Avas_Speed 2>/dev/null"); // 原值原样记录
+            origGearRaw = exec("tinymix Avas_Gear 2>/dev/null");
+            String modeOut = exec("tinymix Avas_Mode 0 2>/dev/null"); // 起循环前一次性写
+            Trace.write("AVAS限速解除：间隔 " + intervalMs + "ms，Avas_Mode 0 "
+                    + (modeOut.isEmpty() ? "已写" : "(输出:" + modeOut + ")")
+                    + "，原值 Speed[" + origSpeedRaw + "] Gear[" + origGearRaw + "]");
             Thread t = new Thread(AvasLimiter::runLoop, "avas-limiter");
             t.setDaemon(true);
             startTs = android.os.SystemClock.elapsedRealtime();
             loop = t;
             t.start();
-            Trace.write("AVAS限速解除：循环启动（原值 Speed=" + origSpeed
-                    + " Gear=" + origGear + "）");
             o.put("ok", true)
-                    .put("origSpeed", origSpeed == null ? "" : origSpeed)
-                    .put("origGear", origGear == null ? "" : origGear);
+                    .put("intervalMs", intervalMs)
+                    .put("origSpeedRaw", origSpeedRaw)
+                    .put("origGearRaw", origGearRaw);
             return o.toString();
         } catch (Throwable e) {
             return err(e);
@@ -56,20 +61,21 @@ public final class AvasLimiter {
 
     private static void runLoop() {
         Thread self = Thread.currentThread();
+        final long itv = intervalMs; // 循环内零读取（局部变量快照）
         while (loop != null && self == loop) {
             try {
-                exec(RELEASE_CMD);
+                exec("tinymix Avas_Speed 0; tinymix Avas_Gear 1000");
             } catch (Throwable ignored) {
             }
             try {
-                Thread.sleep(INTERVAL_MS);
+                Thread.sleep(itv);
             } catch (InterruptedException e) {
                 break;
             }
         }
     }
 
-    /** 恢复：停循环 + 写回原值。幂等 */
+    /** 恢复：只停循环，不写回任何值。幂等 */
     static synchronized String stop() {
         try {
             JSONObject o = new JSONObject();
@@ -81,32 +87,23 @@ public final class AvasLimiter {
             loop = null; // runLoop 自检退出
             t.interrupt();
             t.join(2000);
-            StringBuilder sb = new StringBuilder();
-            if (origSpeed != null) {
-                sb.append(exec("tinymix Avas_Speed " + origSpeed));
-            }
-            if (origGear != null) {
-                sb.append(exec("tinymix Avas_Gear " + origGear));
-            }
-            Trace.write("AVAS限速恢复：循环停止"
-                    + (sb.length() > 0 ? "，已写回原值" : "（无原值记录）"));
-            o.put("ok", true).put("restored", sb.length() > 0);
+            Trace.write("AVAS限速恢复：循环已停止（不写回，音控自行复位）");
+            o.put("ok", true);
             return o.toString();
         } catch (Throwable e) {
             return err(e);
         }
     }
 
-    /** 状态查询（工具页状态行刷新用） */
+    /** 状态查询 */
     static String status() {
         try {
             JSONObject o = new JSONObject();
             o.put("running", loop != null);
             if (loop != null) {
                 o.put("minutes", runningMinutes());
+                o.put("intervalMs", intervalMs);
             }
-            o.put("origSpeed", origSpeed == null ? "" : origSpeed)
-                    .put("origGear", origGear == null ? "" : origGear);
             return o.toString();
         } catch (Throwable e) {
             return err(e);
@@ -115,38 +112,6 @@ public final class AvasLimiter {
 
     private static long runningMinutes() {
         return (android.os.SystemClock.elapsedRealtime() - startTs) / 60000L;
-    }
-
-    /** 读 mixer 当前值。
-     *  v3.58 实测修正：该车 tinymix 为旧版语法（tinymix 名 → "名: 值 (dsrange ..)"）。
-     *  旧版对 "tinymix get 名" 会把 get 当控件名、exit 0 且无输出——
-     *  此前 "get || 旧版" 的回退永不触发（|| 只看退出码）→ 原值恒读空；
-     *  且旧解析取行尾数字，会被 dsrange 上限 268435455 干扰。两处均已修。 */
-    private static String readMix(String name) {
-        try {
-            String r = exec("tinymix " + name + " 2>/dev/null"); // 旧版语法（实测可用）
-            if (r.isEmpty()) {
-                r = exec("tinymix get " + name + " 2>/dev/null"); // 兼容新版 tinymix
-            }
-            if (r.isEmpty()) {
-                return null;
-            }
-            // 形态 "Avas_Speed: 20 (dsrange 0->268435455)"——优先取冒号后的值，
-            // 杜绝把 dsrange 上限当原值写回
-            java.util.regex.Matcher m = java.util.regex.Pattern
-                    .compile(":\\s*(\\d+)").matcher(r);
-            if (m.find()) {
-                return m.group(1);
-            }
-            m = java.util.regex.Pattern.compile("(\\d+)\\s*\\)").matcher(r); // "20 (dsrange..)" 形态
-            if (m.find()) {
-                return m.group(1);
-            }
-            m = java.util.regex.Pattern.compile("(\\d+)\\s*$").matcher(r); // 裸数字形态
-            return m.find() ? m.group(1) : null;
-        } catch (Throwable t) {
-            return null;
-        }
     }
 
     private static String exec(String cmd) throws Exception {

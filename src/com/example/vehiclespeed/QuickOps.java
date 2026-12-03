@@ -16,8 +16,9 @@ public final class QuickOps {
     private QuickOps() {
     }
 
-    /** 操作定义顺序即显示顺序（v3.39：+无线充电 wless / +全屏分屏 disp） */
-    private static final String[] IDS = {"avas", "mirror", "trunk", "fog", "wless", "disp"};
+    /** 操作定义顺序即显示顺序（v3.39：+无线充电 wless / +全屏分屏 disp；
+     *  v3.59：+限速解除恢复 limiter / +大嗓门 loud(setPersonalAVAS 3)） */
+    private static final String[] IDS = {"avas", "loud", "limiter", "mirror", "trunk", "fog", "wless", "disp"};
 
     /** 全部操作 ID（悬浮球遍历用） */
     public static String[] ids() {
@@ -26,6 +27,27 @@ public final class QuickOps {
 
     private static android.content.SharedPreferences p(Context c) {
         return c.getSharedPreferences("quickops", Context.MODE_PRIVATE);
+    }
+
+    // ---- v3.59 AVAS 循环间隔设置（工具页输入卡写入；仅解除时读取一次随 start 传参） ----
+
+    private static final String KEY_AVAS_INT = "avas_interval_ms";
+
+    /** 当前间隔（毫秒，200~60000 越界回落默认 1000） */
+    public static int getIntervalMs(Context c) {
+        int v = p(c).getInt(KEY_AVAS_INT, 1000);
+        return (v < 200 || v > 60000) ? 1000 : v;
+    }
+
+    /** 保存间隔（毫秒，越界自动夹到 200~60000） */
+    public static void setIntervalMs(Context c, int ms) {
+        p(c).edit().putInt(KEY_AVAS_INT,
+                Math.max(200, Math.min(60000, ms))).apply();
+    }
+
+    /** 显示用秒文本（一位小数） */
+    public static String intervalSecText(Context c) {
+        return String.format(java.util.Locale.US, "%.1f", getIntervalMs(c) / 1000.0);
     }
 
     /** 悬浮球成员与否 */
@@ -47,6 +69,10 @@ public final class QuickOps {
         switch (id) {
             case "avas":
                 return st == 1 ? "大喇叭：开" : "大喇叭：关";
+            case "loud": // v3.59：大嗓门 = setPersonalAVAS 3（与大喇叭 0/1 独立）
+                return st == 1 ? "大嗓门：开" : "大嗓门：关";
+            case "limiter": // v3.59：AVAS 限速解除/恢复二合一
+                return st == 1 ? "限速：恢复" : "限速：解除";
             case "mirror":
                 return st == 1 ? "后视镜：折叠" : "后视镜：展开";
             case "trunk":
@@ -171,6 +197,33 @@ public final class QuickOps {
                     case "avas":
                         r = AppCore.bridge.audioExec("set", "setPersonalAVAS:" + nv);
                         break;
+                    case "loud": // v3.59：大嗓门 = setPersonalAVAS 3（开）/ 0（关）
+                        r = AppCore.bridge.audioExec("set",
+                                "setPersonalAVAS:" + (nv == 1 ? 3 : 0));
+                        break;
+                    case "limiter": { // v3.59：解除(st0→start)/恢复(st1→stop)，文本随引擎返回修正
+                        if (!(AppCore.bridge instanceof SocketBridge)) {
+                            r = "{\"error\":\"需要 ADB 引擎通道\"}";
+                            break;
+                        }
+                        SocketBridge sb = (SocketBridge) AppCore.bridge;
+                        if (nv == 1) {
+                            r = sb.rawCall("avasLimiterStart", getIntervalMs(c));
+                            try { // v3.59：原值原始输出直接打日志区（纯记录，不参与恢复）
+                                org.json.JSONObject w = new org.json.JSONObject(r);
+                                String os = w.optString("origSpeedRaw", "");
+                                String og = w.optString("origGearRaw", "");
+                                AppCore.log("[AVAS] 原值 Avas_Speed → "
+                                        + (os.isEmpty() ? "（无输出）" : os));
+                                AppCore.log("[AVAS] 原值 Avas_Gear  → "
+                                        + (og.isEmpty() ? "（无输出）" : og));
+                            } catch (Throwable ignored) {
+                            }
+                        } else {
+                            r = sb.rawCall("avasLimiterStop");
+                        }
+                        break;
+                    }
                     case "mirror":
                         r = AppCore.bridge.writeProp(557843779L, 0,
                                 "{\"int32\":[" + nv + "]}");
