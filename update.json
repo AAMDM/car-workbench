@@ -1,7 +1,7 @@
 {
-  "versionCode": 522,
-  "versionName": "v3.66",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.66/CarWorkbench-v3.66.apk",
-  "sha256": "22638c6c36fd21fb1878dc4a473d7a43a3143e213d492b10006d9515dc60056a",
-  "changelog": "根修工作流不识别问题：v3.64/3.65 落盘规则文件多一个 ] 导致重启规则归0、列表不显示、编辑回填丢失——现已修复；旧坏文件启动时自动清洗救回；保存结果改为弹窗提示。"
+  "versionCode": 525,
+  "versionName": "v3.69",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.69/CarWorkbench-v3.69.apk",
+  "sha256": "0dc38e8599ef0c7beb50f81a6bc978cf360a7980e0143b147a3411f33071d56b",
+  "changelog": "新增「转向灯开关」属性（HZ_TURN_LIGHT/557844605）：可读可写，0=关,1=左转灯,2=右转灯,3=双跳灯；可作规则触发条件或动作目标。不影响既有功能，覆盖安装保留配置。"
 }
