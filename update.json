@@ -1,7 +1,7 @@
 {
-  "versionCode": 506,
-  "versionName": "v3.53",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.53/CarWorkbench-v3.53.apk",
-  "sha256": "4ed6c9cedd6e069067afabf11514a2b46f0e7b82fe8dface5a9e3c89ac309dc5",
-  "changelog": "占位验证版：内容与 v3.52 相同（在线更新链路全流程验证：检查 → 下载 → sha256 校验 → 引擎静默安装）。"
+  "versionCode": 517,
+  "versionName": "v3.62",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.62/CarWorkbench-v3.62.apk",
+  "sha256": "cceb5dfe1655d773304c3e2c3180973529c3e216c19487cee4bfecb68530a457",
+  "changelog": "关于页新增官方交流群（QQ 群 1073716388，群号点按复制+入群二维码）；v3.59~v3.61：限速解除/大嗓门按钮进面板车控区、AVAS 间隔可设（0=单次写入）、双进程互踢修复。"
 }
