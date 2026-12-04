@@ -1,7 +1,7 @@
 {
-  "versionCode": 525,
-  "versionName": "v3.69",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.69/CarWorkbench-v3.69.apk",
-  "sha256": "0dc38e8599ef0c7beb50f81a6bc978cf360a7980e0143b147a3411f33071d56b",
-  "changelog": "新增「转向灯开关」属性（HZ_TURN_LIGHT/557844605）：可读可写，0=关,1=左转灯,2=右转灯,3=双跳灯；可作规则触发条件或动作目标。不影响既有功能，覆盖安装保留配置。"
+  "versionCode": 538,
+  "versionName": "v3.82",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.82/CarWorkbench-v3.82.apk",
+  "sha256": "e2f1c5c0be435e4fec69886a12dd8748d75c25cc3ef41512375544d3d5ccc12b",
+  "changelog": "自 v3.69 以来汇总：PAVAS 真值闭环改 tinymix Avas_Speaker_Source（读写+回读校验+真车 v2 输出解析修正）；媒体切歌改会话直派方案（通知使用权一键授权+通道记忆+多级降级，绕开 ROM 注入拦截）；工作流执行日志实时直推 App 日志区；导航栏隐藏四向页；哨兵页录制按钮隐藏、格式固定四向单文件。「屏蔽原车按键」与 input 注入媒体动作已下线。"
 }
