@@ -557,10 +557,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(android.text.Editable s) {
-                try {
-                    double sec = Double.parseDouble(s.toString().trim());
-                    QuickOps.setIntervalMs(getApplicationContext(),
-                            (int) Math.round(sec * 1000));
+                try { // v3.61：整数秒——0=单次写入，1~60=循环间隔；其余（小数/越界/非法）不保存
+                    long sec = Long.parseLong(s.toString().trim());
+                    if (sec == 0 || (sec >= 1 && sec <= 60)) {
+                        QuickOps.setIntervalMs(getApplicationContext(), (int) sec * 1000);
+                    }
                 } catch (Throwable ignored) { // 空值/非法输入不保存，等合法再写
                 }
             }

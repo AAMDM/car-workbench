@@ -33,21 +33,22 @@ public final class QuickOps {
 
     private static final String KEY_AVAS_INT = "avas_interval_ms";
 
-    /** 当前间隔（毫秒，200~60000 越界回落默认 1000） */
+    /** 当前间隔（毫秒）：0=单次写入，或 1000~60000；越界回落默认 1000（v3.61：无小数档） */
     public static int getIntervalMs(Context c) {
         int v = p(c).getInt(KEY_AVAS_INT, 1000);
-        return (v < 200 || v > 60000) ? 1000 : v;
+        return (v == 0) ? 0 : (v < 1000 || v > 60000) ? 1000 : v;
     }
 
-    /** 保存间隔（毫秒，越界自动夹到 200~60000） */
+    /** 保存间隔（毫秒）：0=单次写入；其余夹到 1000~60000（v3.61：下限 1s） */
     public static void setIntervalMs(Context c, int ms) {
-        p(c).edit().putInt(KEY_AVAS_INT,
-                Math.max(200, Math.min(60000, ms))).apply();
+        int v = (ms == 0) ? 0 : Math.max(1000, Math.min(60000, ms));
+        p(c).edit().putInt(KEY_AVAS_INT, v).apply();
     }
 
-    /** 显示用秒文本（一位小数） */
+    /** 显示用秒文本（整数秒；0=单次写入） */
     public static String intervalSecText(Context c) {
-        return String.format(java.util.Locale.US, "%.1f", getIntervalMs(c) / 1000.0);
+        int ms = getIntervalMs(c);
+        return ms == 0 ? "0" : String.valueOf(ms / 1000);
     }
 
     /** 悬浮球成员与否 */
@@ -221,6 +222,9 @@ public final class QuickOps {
                                         + (os.isEmpty() ? "（无输出）" : os));
                                 AppCore.log("[AVAS] 原值 Avas_Gear  → "
                                         + (og.isEmpty() ? "（无输出）" : og));
+                                if ("once".equals(w.optString("mode"))) { // v3.61：单次写入
+                                    AppCore.log("[AVAS] 单次写入完成（无循环，间隔设为 0）");
+                                }
                             } catch (Throwable ignored) {
                             }
                         } else {
