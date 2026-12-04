@@ -30,15 +30,15 @@ App 内「关于」页内置签名防伪徽章：签名与官方不符的包会�
 | | |
 |---|---|
 | <img src="docs/screenshots/01-状态首页.png" width="400"> | <img src="docs/screenshots/05-记录仪参数设置.png" width="400"> |
-| **状态首页**（引擎/悬浮球/快捷操作） | **行车记录仪**（四路参数：分辨率/码率/格式） |
+| **状态首页**（引擎/悬浮球/快捷操作） | **哨兵设置**（四路参数：分辨率/码率/格式） |
 | <img src="docs/screenshots/06-记录仪循环控制.png" width="400"> | <img src="docs/screenshots/07-自动化规则.png" width="400"> |
 | **记录仪循环控制**（分段/延时/断电保护） | **自动化规则**（事件→动作，可导入导出） |
 | <img src="docs/screenshots/04-属性读写工具.png" width="400"> | <img src="docs/screenshots/10-显示与仪表设置.png" width="400"> |
-| **属性读写工具**（GETPROP/SETPROP 实验） | **显示与仪表设置**（主题/HUD/传感器） |
+| **属性读写工具**（GETPROP/SETPROP 实验） | **盲区设置**（主题/HUD/传感器） |
 | <img src="docs/screenshots/03-终端页日志.png" width="400"> | <img src="docs/screenshots/08-终端一键权限.png" width="400"> |
-| **终端页**（root shell 日志） | **终端一键权限**（appops 批量授权） |
+| **工具页**（root shell 日志） | **终端一键权限**（appops 批量授权） |
 | <img src="docs/screenshots/09-无线投屏.png" width="400"> | <img src="docs/screenshots/11-应用管理与悬浮球.png" width="400"> |
-| **无线投屏** | **应用管理 + 悬浮球快捷菜单** |
+| **无线传输文件** | **应用管理 + 悬浮球快捷菜单** |
 
 更多截图见 [docs/screenshots/](docs/screenshots/)。
 
