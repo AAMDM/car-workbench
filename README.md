@@ -36,7 +36,7 @@ App 内「关于」页内置签名防伪徽章：签名与官方不符的包会�
 | <img src="docs/screenshots/04-属性读写工具.png" width="400"> | <img src="docs/screenshots/10-显示与仪表设置.png" width="400"> |
 | **属性读写工具**（GETPROP/SETPROP 实验） | **盲区设置**（主题/HUD/传感器） |
 | <img src="docs/screenshots/03-终端页日志.png" width="400"> | <img src="docs/screenshots/08-终端一键权限.png" width="400"> |
-| **工具页**（root shell 日志） | **终端一键权限**（appops 批量授权） |
+| **工具页**（日志） | **终端一键权限**（appops 批量授权） |
 | <img src="docs/screenshots/09-无线投屏.png" width="400"> | <img src="docs/screenshots/11-应用管理与悬浮球.png" width="400"> |
 | **无线传输文件** | **应用管理 + 悬浮球快捷菜单** |
 
