@@ -23,6 +23,8 @@ public final class AboutPage {
     public static final String AUTHOR = "AAMDM (Awang)";
     public static final String CONTACT = "QQ 341078694";
     public static final String REPO = "https://github.com/AAMDM/car-workbench";
+    /** v3.62：官方交流群（哪吒开源交流群；docs/qq-group.jpg 与 README 同源） */
+    public static final String QQ_GROUP = "1073716388";
 
     private AboutPage() {
     }
@@ -77,6 +79,24 @@ public final class AboutPage {
                 14, false, 0xFF4A9ED6);
         repo.setOnClickListener(v -> openRepo(c));
         box.addView(repo, spacing(c, 4));
+
+        // ---- 官方交流群（v3.62：QQ 群号点击复制 + 扫码入群） ----
+        addSep(c, box);
+        box.addView(label(c, "官方交流群（哪吒开源交流群）", 15, true, 0xFF26A6A6), spacing(c, 8));
+        TextView grp = label(c, "QQ 群： " + QQ_GROUP + "（点按复制群号）", 14, false, 0xFF4A9ED6);
+        grp.setOnClickListener(v -> copyGroup(c));
+        box.addView(grp, spacing(c, 2));
+        try {
+            android.widget.ImageView ivG = new android.widget.ImageView(c);
+            ivG.setImageResource(R.drawable.qq_group);
+            ivG.setAdjustViewBounds(true);
+            ivG.setMaxWidth(dp(c, 220));
+            box.addView(ivG, spacing(c, 6));
+            box.addView(label(c, "QQ 扫一扫 · 加入交流群", 12, false, 0), spacing(c, 2));
+        } catch (Throwable ignore) {
+            box.addView(label(c, "群二维码资源缺失（此为社区编译包的特征之一）", 12, false,
+                    0xFFD1522E));
+        }
 
         // ---- 反倒卖声明 ----
         addSep(c, box);
@@ -201,6 +221,22 @@ public final class AboutPage {
             return sb.toString();
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    /** v3.62：复制 QQ 群号到剪贴板（扫码不便时直接搜群号） */
+    private static void copyGroup(android.content.Context c) {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) c.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(
+                        android.content.ClipData.newPlainText("qq_group", QQ_GROUP));
+                AppCore.toast("QQ 群号已复制：" + QQ_GROUP);
+            }
+        } catch (Throwable t) {
+            AppCore.toast("复制失败，群号：" + QQ_GROUP);
         }
     }
 
