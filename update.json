@@ -1,7 +1,7 @@
 {
-  "versionCode": 521,
-  "versionName": "v3.63",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.63/CarWorkbench-v3.63.apk",
-  "sha256": "48f9ecbb700840160a5326fa06be551ea90a224fa37ac2eb1fb3acf5ad4b993c",
-  "changelog": "自动化新增「开关取反」动作：大喇叭/大嗓门/后视镜/后备箱/后雾灯/无线充电/限速，一键进出；同目标1秒防抖；大喇叭与大嗓门互斥+提示；车控类目标回读真值优先。"
+  "versionCode": 522,
+  "versionName": "v3.66",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.66/CarWorkbench-v3.66.apk",
+  "sha256": "22638c6c36fd21fb1878dc4a473d7a43a3143e213d492b10006d9515dc60056a",
+  "changelog": "根修工作流不识别问题：v3.64/3.65 落盘规则文件多一个 ] 导致重启规则归0、列表不显示、编辑回填丢失——现已修复；旧坏文件启动时自动清洗救回；保存结果改为弹窗提示。"
 }
