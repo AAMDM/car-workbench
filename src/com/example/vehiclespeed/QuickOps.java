@@ -266,11 +266,29 @@ public final class QuickOps {
             }
             final boolean fok = ok;
             final String fr = r;
+            // v3.63 互斥：大喇叭(avas)/大嗓门(loud) 同写 setPersonalAVAS 一个值，
+            // 开任一个把另一个的记忆翻成关并同步刷新（底层值天然只有一个生效）
+            String mutexId = null;
+            if (fok && nv == 1) {
+                if ("avas".equals(id) && p(c).getInt("st_loud", 0) == 1) {
+                    p(c).edit().putInt("st_loud", 0).apply();
+                    mutexId = "loud";
+                } else if ("loud".equals(id) && p(c).getInt("st_avas", 0) == 1) {
+                    p(c).edit().putInt("st_avas", 0).apply();
+                    mutexId = "avas";
+                }
+            }
+            final boolean fMutex = mutexId != null;
+            final String fMutexId = mutexId;
             AppCore.ui.post(() -> {
                 if (fok) {
                     p(c).edit().putInt("st_" + id, nv).apply();
-                    AppCore.toast(name + " ✓");
+                    AppCore.toast(name + " ✓"
+                            + (fMutex ? "（另一个外放已自动关闭）" : ""));
                     postRefresh(id);
+                    if (fMutex) {
+                        postRefresh(fMutexId);
+                    }
                 } else {
                     AppCore.toast(name + " ✗ " + (fr == null ? "无响应" : fr));
                 }

@@ -67,7 +67,20 @@ public class BridgeBinder extends IVehicleBridge.Stub {
     @Override
     public String writeProp(long propId, int areaId, String valuesJson) {
         try {
-            return hal.writeProp(propId, areaId, valuesJson);
+            String r = hal.writeProp(propId, areaId, valuesJson);
+            if (r != null && r.contains("\"ok\":true")) {
+                // v3.63：登记供规则「开关取反」判断（int32 写入才登记；解析失败静默跳过）
+                try {
+                    String v = RuleEngine.firstArrVal(
+                            valuesJson == null ? "" : valuesJson, "int32");
+                    if (v != null) {
+                        WriteRegistry.veh(propId, areaId,
+                                (int) Double.parseDouble(v));
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return r;
         } catch (Exception e) {
             return err(e);
         }
@@ -102,7 +115,19 @@ public class BridgeBinder extends IVehicleBridge.Stub {
             if (audioHal == null) {
                 return "{\"error\":\"音频域不可用\"}";
             }
-            return audioHal.exec(op, arg);
+            String r = audioHal.exec(op, arg);
+            // v3.63：登记 audio set 写入（供规则「开关取反」判断；解析失败静默跳过）
+            if ("set".equals(op) && r != null && r.contains("\"ok\":true")) {
+                try {
+                    int colon = arg == null ? -1 : arg.indexOf(':');
+                    if (colon > 0) {
+                        WriteRegistry.audio(arg.substring(0, colon).trim(),
+                                (int) Double.parseDouble(arg.substring(colon + 1).trim()));
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return r;
         } catch (Exception e) {
             return err(e);
         }

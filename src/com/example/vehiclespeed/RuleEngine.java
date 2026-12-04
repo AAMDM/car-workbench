@@ -2,6 +2,7 @@ package com.example.vehiclespeed;
 
 import java.util.ArrayList;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -114,6 +115,8 @@ public class RuleEngine {
         static final String T_DELAY = "delay";
         static final String T_PLAY = "play";
         static final String T_SPEAK = "speak";
+        /** v3.63 开关取反：method 字段存目标 id（见 TOGGLES 表），ms 字段复用存限速解除间隔 */
+        static final String T_TOGGLE = "toggle";
 
         final String type;
         final long propId;   // vehicle
@@ -160,7 +163,68 @@ public class RuleEngine {
         static Action speak(String text, int prio) {
             return new Action(T_SPEAK, 0, 0, null, 0, 0, text, prio);
         }
+
+        /** v3.63 开关取反：method=目标 id，ms=限速解除时的循环间隔（其余目标忽略） */
+        static Action toggle(String target, int intervalMs) {
+            return new Action(T_TOGGLE, 0, 0, target, 0, Math.max(1, intervalMs), null, 0);
+        }
     }
+
+    // ---------------- v3.63 开关取反（toggle）目标表 ----------------
+
+    /**
+     * 取反目标：id/label 供编辑器与执行共用；kind=vehicle（回读真值+登记兜底）/
+     * audio（无回读，登记判断）/ limiter（AvasLimiter 状态查询）。
+     */
+    public static final class ToggleTarget {
+        public final String id;
+        public final String label;
+        public final String kind;   // vehicle / audio / limiter
+        public final long prop;     // vehicle
+        public final int area;      // vehicle
+        public final String method; // audio
+        public final int on;        // 「开」值
+        public final int off;       // 「关」值
+
+        ToggleTarget(String id, String label, String kind,
+                     long prop, int area, String method, int on, int off) {
+            this.id = id;
+            this.label = label;
+            this.kind = kind;
+            this.prop = prop;
+            this.area = area;
+            this.method = method;
+            this.on = on;
+            this.off = off;
+        }
+    }
+
+    /** 目标表顺序即编辑器显示顺序（档位含义：0=关 1=媒体外放 2=提示音外放 3=麦克风外放） */
+    public static final ToggleTarget[] TOGGLES = {
+            new ToggleTarget("avas", "大喇叭（媒体外放）", "audio", 0, 0, "setPersonalAVAS", 1, 0),
+            new ToggleTarget("loud", "大嗓门（麦克风外放）", "audio", 0, 0, "setPersonalAVAS", 3, 0),
+            new ToggleTarget("mirror", "后视镜 折叠/展开", "vehicle", 557843779L, 0, null, 1, 0),
+            new ToggleTarget("trunk", "后备箱 开/关", "vehicle", 557843800L, 0, null, 1, 0),
+            new ToggleTarget("fog", "后雾灯 开/关", "vehicle", 557843759L, 0, null, 1, 0),
+            new ToggleTarget("wless", "无线充电 开/关", "vehicle", 557846273L, 0, null, 1, 0),
+            new ToggleTarget("limiter", "限速 解除/恢复", "limiter", 0, 0, null, 0, 0),
+    };
+
+    public static ToggleTarget findToggle(String id) {
+        if (id == null) {
+            return null;
+        }
+        for (ToggleTarget t : TOGGLES) {
+            if (t.id.equals(id)) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    /** 同目标最小间隔（防连按；规则冷却之外的引擎级兜底） */
+    private static final long TOGGLE_DEBOUNCE_MS = 1000L;
+    private final HashMap<String, Long> lastToggleAt = new HashMap<>();
 
     static final class Rule {
         final String name;
@@ -641,7 +705,12 @@ public class RuleEngine {
                     Thread.sleep(RETRY_GAP_MS);
                     record(r.name + " 步" + step + " 第" + attempt + "次重试…");
                 }
-                if (Action.T_PLAY.equals(a.type)) {
+                if (Action.T_TOGGLE.equals(a.type)) {
+                    // v3.63 开关取反：真值回读（vehicle）/登记（audio/limiter）→ 写反值
+                    res = execToggle(r.name, a);
+                    record(r.name + " ✓ 步" + step + " -> " + res);
+                    return true;
+                } else if (Action.T_PLAY.equals(a.type)) {
                     // v1.40：播放改由 App 进程代播（playSink -> bridge 回调 App）。
                     // root 进程直接 MediaPlayer：/sdcard FUSE 无读权限 + 媒体栈受限
                     // 会无声甚至崩引擎进程（v1.39 用户实测：无声 + 服务未连接）。
@@ -669,6 +738,7 @@ public class RuleEngine {
                         throw new RuntimeException("音频域不可用");
                     }
                     res = audio.exec("set", a.method + ":" + a.value);
+                    WriteRegistry.audio(a.method, a.value); // v3.63：登记供取反判断
                 } else {
                     // P5 修正：写入【前】先登记——HAL 事件可能先于 writeProp 返回到达
                     //（异步回调线程），成功后才登记会漏吞首帧事件，导致「写同值规则」自我循环。
@@ -729,6 +799,54 @@ public class RuleEngine {
                 selfWrites.removeFirst();
             }
         }
+        WriteRegistry.veh(prop, area, value); // v3.63：登记供取反判断（无时间窗）
+    }
+
+    /**
+     * v3.63 开关取反执行（actExec 串行线程内调用，天然无并发）。
+     * 判序：vehicle 先实时回读真值，读不到回落写入登记；audio/limiter 按登记/状态。
+     * 防连按：同目标 1s 内静默跳过（登记在成功后，防抖不吞重试）。
+     */
+    private String execToggle(String ruleName, Action a) throws Exception {
+        ToggleTarget t = findToggle(a.method);
+        if (t == null) {
+            throw new RuntimeException("未知取反目标: " + a.method);
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        Long last = lastToggleAt.get(t.id);
+        if (last != null && now - last < TOGGLE_DEBOUNCE_MS) {
+            record(ruleName + " 取反「" + t.label + "」防抖跳过（间隔<"
+                    + (TOGGLE_DEBOUNCE_MS / 1000) + "s）");
+            return "{\"ok\":true,\"debounced\":true}";
+        }
+        String res;
+        boolean turnedOn;
+        if ("limiter".equals(t.kind)) {
+            boolean running = AvasLimiter.status().contains("\"running\":true");
+            res = running ? AvasLimiter.stop()
+                    : AvasLimiter.start(a.ms > 0 ? a.ms : 1000L);
+            turnedOn = !running;
+        } else if ("vehicle".equals(t.kind)) {
+            Integer cur = null;
+            try {
+                cur = readIntProp(t.prop);
+            } catch (Throwable ignore) {
+                cur = WriteRegistry.veh(t.prop, t.area); // 回读失败回落登记
+            }
+            turnedOn = !(cur != null && cur == t.on);
+            int nv = turnedOn ? t.on : t.off;
+            markSelfWrite(t.prop, t.area, nv);
+            res = hal.writeProp(t.prop, t.area, "{\"int32\":[" + nv + "]}");
+        } else { // audio
+            Integer cur = WriteRegistry.audio(t.method);
+            turnedOn = !(cur != null && cur == t.on);
+            int nv = turnedOn ? t.on : t.off;
+            res = audio.exec("set", t.method + ":" + nv);
+            WriteRegistry.audio(t.method, nv);
+        }
+        lastToggleAt.put(t.id, now); // 成功后才记防抖时刻
+        record(ruleName + " 取反「" + t.label + "」-> " + (turnedOn ? "开(" + t.on + ")" : "关(" + t.off + ")"));
+        return res;
     }
 
     /**
@@ -914,6 +1032,9 @@ public class RuleEngine {
             if (i > 0) sb.append(',');
             if (Action.T_DELAY.equals(a.type)) {
                 sb.append("{\"type\":\"delay\",\"ms\":").append(a.ms).append('}');
+            } else if (Action.T_TOGGLE.equals(a.type)) {
+                sb.append("{\"type\":\"toggle\",\"target\":\"").append(esc(a.method))
+                        .append("\",\"ms\":").append(a.ms).append('}');
             } else if (Action.T_PLAY.equals(a.type)) {
                 sb.append("{\"type\":\"play\",\"path\":\"").append(esc(a.path))
                         .append("\",\"usage\":").append(a.usage).append('}');
@@ -996,6 +1117,14 @@ public class RuleEngine {
                     int ms = parseIntOr(numField(a, "ms"), 0);
                     if (ms > 0) {
                         actions.add(Action.delay(ms));
+                    }
+                    continue;
+                }
+                if (Action.T_TOGGLE.equals(type)) { // v3.63 开关取反
+                    String tgt = strField(a, "target");
+                    if (tgt != null && findToggle(tgt) != null) {
+                        actions.add(Action.toggle(tgt,
+                                parseIntOr(numField(a, "ms"), 1000)));
                     }
                     continue;
                 }
@@ -1222,7 +1351,7 @@ public class RuleEngine {
         return rawField(json, key);
     }
 
-    private static String firstArrVal(String json, String key) {
+    static String firstArrVal(String json, String key) {
         String needle = "\"" + key + "\":[";
         int i = json.indexOf(needle);
         if (i < 0) return null;

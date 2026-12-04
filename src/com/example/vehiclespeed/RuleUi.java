@@ -492,7 +492,7 @@ public final class RuleUi {
         for (Spinner sp : spActCats) {
             sp.setAdapter(ad(act, arr(new String[]{
                     "（无）", PropCatalog.G_VEH, PropCatalog.G_ENERGY,
-                    PropCatalog.G_AUDIO, PropCatalog.G_MEDIA})));
+                    PropCatalog.G_AUDIO, PropCatalog.G_MEDIA, "开关取反"})));
         }
 
         // 触发类别切换：重建触发条目列表；手动触发 -> 隐藏属性行、显示钉选开关
@@ -604,7 +604,18 @@ public final class RuleUi {
                 }
                 int catPos;
                 PropCatalog.Entry ae;
-                if (RuleEngine.Action.T_PLAY.equals(a.type)) {
+                if (RuleEngine.Action.T_TOGGLE.equals(a.type)) {
+                    // v3.63 开关取反：类别 5，按目标 id 对位合成条目
+                    catPos = 5;
+                    ae = null;
+                    for (PropCatalog.Entry e : toggleEntries()) {
+                        if (a.method != null && e.audioSet != null
+                                && e.audioSet.equals(a.method)) {
+                            ae = e;
+                            break;
+                        }
+                    }
+                } else if (RuleEngine.Action.T_PLAY.equals(a.type)) {
                     catPos = 4; // 媒体
                     ae = findPlayEntry();
                 } else if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
@@ -638,8 +649,11 @@ public final class RuleUi {
                         // TTS：path 字段复用存文本、usage 字段复用存优先级（v1.47）
                         etActVals[slot].setText(a.path);
                         slotUsage[slot] = (a.usage >= 0 && a.usage <= 3) ? a.usage : 1;
-                    } else {
+                    } else if (!RuleEngine.Action.T_TOGGLE.equals(a.type)) {
+                        // v3.63 toggle：值由目标表带出，值框由 applySlotItem 禁用清空
                         etActVals[slot].setText(String.valueOf(a.value));
+                    } else {
+                        etActVals[slot].setText("");
                     }
                     // 同步刷新该槽值输入辅助（hint/输入类型/快选），不等异步回调
                     applySlotItem(slotEntries[slot], Math.max(0, spActs[slot]
@@ -840,7 +854,13 @@ public final class RuleUi {
                 continue;
             }
             PropCatalog.Entry ae = slotEntries[i].get(ai);
-            if (ae.isTts()) {
+            if (ae.name != null && ae.name.startsWith("toggle_")) {
+                // v3.63 开关取反：目标 id 在 audioSet；开/关值引擎侧目标表带出
+                if (added > 0) actions.append(',');
+                actions.append("{\"type\":\"toggle\",\"target\":\"").append(esc(ae.audioSet))
+                        .append("\",\"ms\":1000}");
+                added++;
+            } else if (ae.isTts()) {
                 // v1.47 TTS：etVal 存的是播报文本，优先级在 slotUsage[i]
                 String text = etActVals[i].getText().toString().trim();
                 if (text.isEmpty()) {
@@ -938,7 +958,7 @@ public final class RuleUi {
 
     /**
      * v1.37 动作槽类别切换（状态驱动 + 幂等）：重建该槽条目列表。
-     * @param pos 0=（无）1=车辆控制 2=能量状态 3=音频 4=媒体；lastActCat[slot] 初始须为 -1
+     * @param pos 0=（无）1=车辆控制 2=能量状态 3=音频 4=媒体 5=开关取反；lastActCat[slot] 初始须为 -1
      */
     private static void applyActCat(Activity act, int slot, int pos, int[] lastActCat,
                                     ArrayList<PropCatalog.Entry>[] slotEntries, Spinner[] spActs) {
@@ -951,6 +971,11 @@ public final class RuleUi {
         slotEntries[slot].clear();
         if (pos == 0) {
             names.add("（无）");
+        } else if (pos == 5) { // v3.63 开关取反目标（合成条目，audioSet 携带目标 id）
+            for (PropCatalog.Entry e : toggleEntries()) {
+                slotEntries[slot].add(e);
+                names.add(e.label);
+            }
         } else {
             String want = pos == 1 ? PropCatalog.G_VEH
                     : pos == 2 ? PropCatalog.G_ENERGY
@@ -965,6 +990,16 @@ public final class RuleUi {
         spActs[slot].setAdapter(ad(act, names));
     }
 
+    /** v3.63 开关取反目标 -> 合成条目列表（name=toggle_ 前缀标识；audioSet=目标 id） */
+    private static ArrayList<PropCatalog.Entry> toggleEntries() {
+        ArrayList<PropCatalog.Entry> l = new ArrayList<>();
+        for (RuleEngine.ToggleTarget t : RuleEngine.TOGGLES) {
+            l.add(new PropCatalog.Entry(t.label, "toggle_" + t.id, 0, 0, false, null,
+                    PropCatalog.DOMAIN_VEHICLE, t.id, null));
+        }
+        return l;
+    }
+
     /**
      * v1.37 条目选中 -> 同步值输入辅助 UI：
      * 普通条目 = 动态枚举 hint（P6）+ 枚举快选 Spinner；播放条目 = 路径文本输入 + 通道快选。
@@ -976,9 +1011,18 @@ public final class RuleUi {
                                       android.widget.Button[] btnBrowses,
                                       android.widget.Button btnCapKey) {
         PropCatalog.Entry e = (pos >= 0 && pos < entries.size()) ? entries.get(pos) : null;
+        if (e != null && e.name != null && e.name.startsWith("toggle_")) {
+            // v3.63 开关取反条目：开/关值由引擎目标表带出，值框禁用
+            etVal.setText("");
+            etVal.setEnabled(false);
+            etVal.setHint("按一下开、再按一下关（开/关值自动）");
+            fillEnumSpinner(spEnum, null, etVal, act);
+            return;
+        }
         if (e != null && e.isKey()) {
             // v1.43/v1.45 按键条目：显示捕获按钮。
             // 值 = 厂商扫描码（evdev 原始键值，如 780），无标准键名快选，捕获直录
+            etVal.setEnabled(true); // v3.63：从「开关取反」切回时恢复值框
             etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
                     | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
             if (btnCapKey != null) {
@@ -993,6 +1037,7 @@ public final class RuleUi {
         }
         if (e != null && e.isTts()) {
             // v1.47 TTS：值框转为播报文本输入；快选 Spinner 变优先级选择（P0~P3）
+            etVal.setEnabled(true); // v3.63：从「开关取反」切回时恢复值框
             etVal.setHint("要播报的文本内容");
             etVal.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_VARIATION_NORMAL);
@@ -1006,6 +1051,7 @@ public final class RuleUi {
             // 播放：值框转为文件路径输入；快选 Spinner 变通道选择（媒体/提示）
             // 注意必须 setInputType（会重建软键盘 KeyListener），setRawInputType 不生效——
             // EditText 初始是数字键盘，切文本后 / . 等符号打不出来
+            etVal.setEnabled(true); // v3.63：从「开关取反」切回时恢复值框
             etVal.setHint("音频文件完整路径（可手填或点「浏览」选择）");
             etVal.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                     | android.text.InputType.TYPE_TEXT_VARIATION_URI);
@@ -1014,6 +1060,7 @@ public final class RuleUi {
             }
             fillUsageSpinner(spEnum, slotUsage, slot, act);
         } else {
+            etVal.setEnabled(true); // v3.63：从「开关取反」切回时恢复值框
             etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
                     | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
             if (btnBrowses != null) {
@@ -1237,6 +1284,10 @@ public final class RuleUi {
     private static String actionDesc(RuleEngine.Action a) {
         if (RuleEngine.Action.T_DELAY.equals(a.type)) {
             return "等" + a.ms + "ms";
+        }
+        if (RuleEngine.Action.T_TOGGLE.equals(a.type)) { // v3.63 开关取反
+            RuleEngine.ToggleTarget t = RuleEngine.findToggle(a.method);
+            return t == null ? "取反:?" : "取反:「" + t.label + "」";
         }
         if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
             String t = a.path == null ? "?" : a.path;
