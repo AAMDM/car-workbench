@@ -1,7 +1,7 @@
 {
-  "versionCode": 538,
-  "versionName": "v3.82",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.82/CarWorkbench-v3.82.apk",
-  "sha256": "e2f1c5c0be435e4fec69886a12dd8748d75c25cc3ef41512375544d3d5ccc12b",
-  "changelog": "自 v3.69 以来汇总：PAVAS 真值闭环改 tinymix Avas_Speaker_Source（读写+回读校验+真车 v2 输出解析修正）；媒体切歌改会话直派方案（通知使用权一键授权+通道记忆+多级降级，绕开 ROM 注入拦截）；工作流执行日志实时直推 App 日志区；导航栏隐藏四向页；哨兵页录制按钮隐藏、格式固定四向单文件。「屏蔽原车按键」与 input 注入媒体动作已下线。"
+  "versionCode": 541,
+  "versionName": "v3.85",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.85/CarWorkbench-v3.85.apk",
+  "sha256": "83c9ab00001bd4f14720d2de6f1cbd8ffb1ccaf0c864e437bc1eb77139300a92",
+  "changelog": "新增音效库页：搜索/下载 suocheyinxiao.cn 音效到 /Music/（引擎 root 兜底写）、网络试听、本地音效试听/删除；修搜索参数与导航收起对齐。"
 }
