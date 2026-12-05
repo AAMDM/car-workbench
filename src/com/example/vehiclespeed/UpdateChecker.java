@@ -15,7 +15,9 @@ import java.security.MessageDigest;
  * v3.52 在线更新（About 页调用）：
  *  - v3.107 更新源迁移 Gitee（国内直连秒回）：首选广场仓库 releases/update.json，
  *    jsdelivr → ghproxy → GitHub raw 三连降为兜底（老链路对老版本仍有效）；
- *  - APK 下载支持镜像前缀（直链套 ghproxy/ghfast/自定义），sha256 校验后落盘；
+ *  - v3.107d 删除手动更新源开关（误设会跳过 Gitee 清单），固定多源自动兜底；
+ *    下载进度在总长未知（Gitee CDN 分块）时只显示已下载量；
+ *  - APK 下载支持镜像前缀（直链套 ghproxy/ghfast），sha256 校验后落盘；
  *    v3.107 起 update.json 的 apk 字段直接填 Gitee 直链，下载无需任何代理；
  *  - 安装走引擎 root shell `pm install -r`（静默、无弹窗），失败回传引擎回包；
  *    v3.107 安装成功后引擎自毁（pkill 守护进程）——pm install 只杀 App 进程，
@@ -25,14 +27,6 @@ import java.security.MessageDigest;
  * 与引擎/哨兵/录制零耦合：只借用 AppCore 线程池与引擎 shell 通道。
  */
 public final class UpdateChecker {
-
-    // ---- 更新源状态 ----
-    public static final int SRC_AUTO = 0;   // 自动：多源依次尝试
-    public static final int SRC_DIRECT = 1; // 直连
-    public static final int SRC_GHPROXY = 2;
-    public static final int SRC_GHFAST = 3;
-    public static final int SRC_CUSTOM = 4;
-    public static final String[] SRC_NAMES = {"自动", "直连", "ghproxy.net", "ghfast.top", "自定义"};
 
     private static final String REPO_RAW =
             "https://raw.githubusercontent.com/AAMDM/car-workbench/main/update.json";
@@ -67,119 +61,27 @@ public final class UpdateChecker {
     private UpdateChecker() {
     }
 
-    // ================= 更新源设置 =================
+    // ================= 更新源（v3.107d 固定多源自动兜底，不再暴露设置） =================
+    /** v3.107d 删除手动更新源开关（自动/直连/ghproxy/ghfast/自定义）：用户误设
+     *  非自动源后 Gitee 清单被跳过导致检测不到更新。现固定：Gitee 首选 +
+     *  jsdelivr/ghproxy/raw 三连兜底，清单与 APK 下载逐个尝试。 */
 
-    private static int src(android.content.Context c) {
-        return c.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                .getInt("src", SRC_AUTO);
-    }
-
-    public static String srcLabel(android.content.Context c) {
-        return SRC_NAMES[src(c)];
-    }
-
-    /** 循环切换更新源；切到「自定义」时弹输入框（挂 Activity，安全）。返回新序号。 */
-    public static int cycleSrc(final MainActivity act, final android.widget.TextView label) {
-        int cur = src(act);
-        int next = (cur + 1) % SRC_NAMES.length;
-        setSrc(act, next);
-        if (next == SRC_CUSTOM) {
-            final android.widget.EditText et = new android.widget.EditText(act);
-            et.setSingleLine(true);
-            et.setHint("https://mirror.example.com/（尾部带 /）");
-            et.setText(act.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                    .getString("custom", ""));
-            new android.app.AlertDialog.Builder(act)
-                    .setTitle("自定义镜像前缀")
-                    .setMessage("前缀会直接拼在 GitHub 直链前，例如：\nhttps://mirror.example.com/https://github.com/...")
-                    .setView(et)
-                    .setPositiveButton("保存", (d, w) -> {
-                        act.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                                .edit().putString("custom",
-                                        et.getText().toString().trim()).apply();
-                        if (label != null) {
-                            label.setText("更新源: " + srcLabel(act));
-                        }
-                    })
-                    .setNegativeButton("取消", (d, w) -> {
-                        setSrc(act, SRC_AUTO); // 取消则回自动
-                        if (label != null) {
-                            label.setText("更新源: " + srcLabel(act));
-                        }
-                    })
-                    .show();
-        }
-        return next;
-    }
-
-    private static void setSrc(android.content.Context c, int v) {
-        c.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                .edit().putInt("src", v).apply();
-    }
-
-    /** 版本清单候选 URL（按当前更新源排序，逐个尝试） */
-    private static java.util.List<String> checkUrls(android.content.Context c) {
+    /** 版本清单候选 URL（Gitee 首选，GitHub 三连兜底，逐个尝试） */
+    private static java.util.List<String> checkUrls() {
         java.util.List<String> l = new java.util.ArrayList<>();
-        int s = src(c);
-        String custom = c.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                .getString("custom", "");
-        switch (s) {
-            case SRC_DIRECT:
-                l.add(JSDELIVR);
-                l.add(REPO_RAW);
-                break;
-            case SRC_GHPROXY:
-                l.add(P_GHPROXY + REPO_RAW);
-                l.add(JSDELIVR);
-                break;
-            case SRC_GHFAST:
-                l.add(P_GHFAST + REPO_RAW);
-                l.add(JSDELIVR);
-                break;
-            case SRC_CUSTOM:
-                if (custom.length() > 0) {
-                    l.add(custom + REPO_RAW);
-                }
-                l.add(JSDELIVR);
-                break;
-            default: // AUTO：Gitee 首选（国内直连），GitHub 三连降为兜底
-                l.add(GITEE_RAW);
-                l.add(JSDELIVR);
-                l.add(P_GHPROXY + REPO_RAW);
-                l.add(REPO_RAW);
-        }
+        l.add(GITEE_RAW);
+        l.add(JSDELIVR);
+        l.add(P_GHPROXY + REPO_RAW);
+        l.add(REPO_RAW);
         return l;
     }
 
-    /** APK 下载候选 URL（直链套镜像前缀，逐个尝试直到 sha256 通过） */
-    private static java.util.List<String> dlUrls(android.content.Context c, String url) {
+    /** APK 下载候选 URL（直链套镜像前缀兜底，逐个尝试直到 sha256 通过） */
+    private static java.util.List<String> dlUrls(String url) {
         java.util.List<String> l = new java.util.ArrayList<>();
-        int s = src(c);
-        String custom = c.getSharedPreferences("update", android.content.Context.MODE_PRIVATE)
-                .getString("custom", "");
-        switch (s) {
-            case SRC_DIRECT:
-                l.add(url);
-                break;
-            case SRC_GHPROXY:
-                l.add(P_GHPROXY + url);
-                l.add(url);
-                break;
-            case SRC_GHFAST:
-                l.add(P_GHFAST + url);
-                l.add(url);
-                break;
-            case SRC_CUSTOM:
-                if (custom.length() > 0) {
-                    l.add(custom + url);
-                }
-                l.add(url);
-                break;
-            default:
-                l.add(url);
-                l.add(P_GHPROXY + url);
-                l.add(P_GHFAST + url);
-        }
+        l.add(url);
+        l.add(P_GHPROXY + url);
+        l.add(P_GHFAST + url);
         return l;
     }
 
@@ -192,9 +94,14 @@ public final class UpdateChecker {
             case ST_AVAILABLE:
                 return status + "\n" + newChangelog + "\n▶ 点击本行开始下载并安装";
             case ST_DOWNLOADING:
-                long pct = totalBytes > 0 ? gotBytes * 100 / totalBytes : 0;
-                return String.format("下载中 %d%%（%.1fMB/%.1fMB）",
-                        pct, gotBytes / 1048576f, totalBytes / 1048576f);
+                // v3.107d：Gitee raw 302 跳 CDN 后响应无 Content-Length（分块传输），
+                // totalBytes 可能为 0——此时只显示已下载量，避免「0%（0.8MB/0.0MB）」
+                if (totalBytes > 0) {
+                    long pct = gotBytes * 100 / totalBytes;
+                    return String.format("下载中 %d%%（%.1fMB/%.1fMB）",
+                            pct, gotBytes / 1048576f, totalBytes / 1048576f);
+                }
+                return String.format("下载中 %.1fMB", gotBytes / 1048576f);
             default:
                 return status;
         }
@@ -223,7 +130,7 @@ public final class UpdateChecker {
                 JSONObject j = null;
                 String usedHost = null;
                 IOException last = null;
-                for (String u : checkUrls(c0)) {
+                for (String u : checkUrls()) {
                     try {
                         String body = httpGet(u, 12000);
                         JSONObject tmp = new JSONObject(body);
@@ -279,7 +186,7 @@ public final class UpdateChecker {
                 File out = new File(c0.getExternalFilesDir(null), "update.apk");
                 IOException last = null;
                 boolean shaOk = false;
-                for (String u : dlUrls(c0, apkUrl)) {
+                for (String u : dlUrls(apkUrl)) {
                     try {
                         gotBytes = totalBytes = 0;
                         download(u, out);

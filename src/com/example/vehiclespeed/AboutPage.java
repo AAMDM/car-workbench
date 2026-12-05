@@ -137,16 +137,8 @@ public final class AboutPage {
         bChk.setText("检查更新");
         bChk.setOnClickListener(v -> UpdateChecker.check(c));
         uRow.addView(bChk);
-        final android.widget.TextView bSrc = new android.widget.TextView(c);
-        bSrc.setText("更新源: " + UpdateChecker.srcLabel(c));
-        bSrc.setTextSize(13);
-        bSrc.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        bSrc.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        bSrc.setOnClickListener(v -> {
-            UpdateChecker.cycleSrc(act, bSrc);
-            bSrc.setText("更新源: " + UpdateChecker.srcLabel(act));
-        });
-        uRow.addView(bSrc);
+        // v3.107d 移除「更新源」手动开关（误设非自动源会跳过 Gitee 清单，
+        // 导致检测不到更新）；多源自动兜底固定内置。
         box.addView(uRow, spacing(c, 4));
         UpdateChecker.uiHook = AboutPage::refreshUpdateUi;
         refreshUpdateUi();
