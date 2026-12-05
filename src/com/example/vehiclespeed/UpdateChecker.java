@@ -13,9 +13,14 @@ import java.security.MessageDigest;
 
 /**
  * v3.52 在线更新（About 页调用）：
- *  - 版本清单 update.json 放仓库根（jsdelivr → ghproxy → 直连 三连兜底取回）；
+ *  - v3.107 更新源迁移 Gitee（国内直连秒回）：首选广场仓库 releases/update.json，
+ *    jsdelivr → ghproxy → GitHub raw 三连降为兜底（老链路对老版本仍有效）；
  *  - APK 下载支持镜像前缀（直链套 ghproxy/ghfast/自定义），sha256 校验后落盘；
- *  - 安装走引擎 root shell `pm install -r`（静默、无弹窗），失败回传引擎回包。
+ *    v3.107 起 update.json 的 apk 字段直接填 Gitee 直链，下载无需任何代理；
+ *  - 安装走引擎 root shell `pm install -r`（静默、无弹窗），失败回传引擎回包；
+ *    v3.107 安装成功后引擎自毁（pkill 守护进程）——pm install 只杀 App 进程，
+ *    root app_process 引擎覆盖安装杀不掉，不清理则一直跑旧引擎代码；引擎死亡后
+ *    看门狗自动用新 APK 拉新（App 活着）或用户点开 App 时拉新（App 已被杀）。
  *
  * 与引擎/哨兵/录制零耦合：只借用 AppCore 线程池与引擎 shell 通道。
  */
@@ -33,6 +38,9 @@ public final class UpdateChecker {
             "https://raw.githubusercontent.com/AAMDM/car-workbench/main/update.json";
     private static final String JSDELIVR =
             "https://cdn.jsdelivr.net/gh/AAMDM/car-workbench@main/update.json";
+    /** v3.107 首选源：Gitee 广场仓库（国内直连，匿名可读，raw 302 跳 CDN 已开跟随） */
+    private static final String GITEE_RAW =
+            "https://gitee.com/ma-dongmei520/workflow-plaza/raw/master/releases/update.json";
     private static final String P_GHPROXY = "https://ghproxy.net/";
     private static final String P_GHFAST = "https://ghfast.top/";
 
@@ -134,7 +142,8 @@ public final class UpdateChecker {
                 }
                 l.add(JSDELIVR);
                 break;
-            default: // AUTO
+            default: // AUTO：Gitee 首选（国内直连），GitHub 三连降为兜底
+                l.add(GITEE_RAW);
                 l.add(JSDELIVR);
                 l.add(P_GHPROXY + REPO_RAW);
                 l.add(REPO_RAW);
@@ -314,9 +323,25 @@ public final class UpdateChecker {
         notifyUi();
         String r = b.shell("pm install -r '" + apk.getAbsolutePath() + "' 2>&1");
         boolean ok = r != null && r.contains("Success");
+        if (ok) {
+            // v3.107 引擎自毁：pm install 只杀 App 进程，root app_process 引擎守护
+            // 杀不掉（v3.67 教训），不清理则用户重开 App 前一直跑旧引擎代码。
+            // 引擎自己 pkill 自己（防自匹配正则技巧同 LocalAdbManager.safe）：
+            // App 进程尚在 → 看门狗探到引擎死亡，立刻用新 APK 拉新引擎；
+            // App 进程已被 pm install 杀掉 → 用户点开 App 时自动拉新。
+            // 两种情况都收敛到全新引擎，不依赖版本号自增。回包随引擎死亡丢失，
+            // 超时/异常一律忽略（Sleep 1 先给首条回包留发送窗口）。
+            try {
+                String pkg = c0.getPackageName();
+                String mark = "[" + pkg.charAt(0) + "]" + pkg.substring(1)
+                        + ":vs_engine";
+                b.shell("sleep 1; pkill -9 -f '" + mark + "' 2>&1");
+            } catch (Throwable ignore) {
+            }
+        }
         state = ok ? ST_DONE : ST_ERROR;
         status = ok
-                ? "✓ 已安装 " + newVersion + "（重开 App 生效）"
+                ? "✓ 已安装 " + newVersion + "（引擎已自清理，请点开 App 使用新版）"
                 : "✗ 安装失败: " + (r == null ? "引擎无回包" : r.trim());
     }
 
