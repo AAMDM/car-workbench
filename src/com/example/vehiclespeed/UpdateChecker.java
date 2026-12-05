@@ -20,9 +20,8 @@ import java.security.MessageDigest;
  *  - APK 下载支持镜像前缀（直链套 ghproxy/ghfast），sha256 校验后落盘；
  *    v3.107 起 update.json 的 apk 字段直接填 Gitee 直链，下载无需任何代理；
  *  - 安装走引擎 root shell `pm install -r`（静默、无弹窗），失败回传引擎回包；
- *    v3.107 安装成功后引擎自毁（pkill 守护进程）——pm install 只杀 App 进程，
- *    root app_process 引擎覆盖安装杀不掉，不清理则一直跑旧引擎代码；引擎死亡后
- *    看门狗自动用新 APK 拉新（App 活着）或用户点开 App 时拉新（App 已被杀）。
+ *    v3.107e 撤销引擎/App 自杀——引擎换新完全靠重开 App 时的协议版本校验
+ *    （ENGINE_VERSION 不符 → destroy → 自动拉新引擎），每版必须 +1 版本号。
  *
  * 与引擎/哨兵/录制零耦合：只借用 AppCore 线程池与引擎 shell 通道。
  */
@@ -230,34 +229,15 @@ public final class UpdateChecker {
         notifyUi();
         String r = b.shell("pm install -r '" + apk.getAbsolutePath() + "' 2>&1");
         boolean ok = r != null && r.contains("Success");
-        if (ok) {
-            // v3.107c 引擎自毁 v2：v3.107 的 pkill -f 按 nice-name 匹配在这台车机
-            // 上杀不中（引擎 cmdline 可能不含 nice-name，v3.67 toybox 同款教训）。
-            // 改 kill -9 $PPID 直杀——引擎 shell 是 ProcessBuilder("/system/bin/sh","-c")
-            // 从引擎进程直接 fork（BridgeBinder.shell），sh 的 $PPID 就是引擎 pid，
-            // 零名字匹配必然命中；pkill 仅作兜底。回包随引擎死亡丢失，超时忽略。
-            try {
-                String pkg = c0.getPackageName();
-                String mark = "[" + pkg.charAt(0) + "]" + pkg.substring(1)
-                        + ":vs_engine";
-                b.shell("sleep 1; kill -9 $PPID 2>/dev/null; pkill -9 -f '" + mark
-                        + "' 2>/dev/null; true");
-            } catch (Throwable ignore) {
-            }
-            // v3.107c App 自杀：1.5s 后杀自己进程（等 kill 发出、引擎死亡），确保
-            // 看门狗来不及把引擎拉起——App/引擎全部退出，用户手动点开图标即
-            // 全新 App + 全新引擎。pm install 也可能已经杀了 App（两种时序都收敛）；
-            // 若引擎 kill 失败残留旧引擎，重开 App 时协议版本校验兜底清理。
-            AppCore.ui.postDelayed(() -> {
-                try {
-                    android.os.Process.killProcess(android.os.Process.myPid());
-                } catch (Throwable ignore) {
-                }
-            }, 1500);
-        }
+        // v3.107e 撤销引擎/App 自杀（v3.107~d 实测杀不干净：看门狗秒级重拉新引擎，
+        // 用户在管理软件里看到的永远是活着的 vs_engine，无法辨别新旧；且 root 杀
+        // 进程有误伤/残留风险）。引擎更新完全靠协议版本校验兜底：重开 App 时
+        // probe 发现旧引擎 ENGINE_VERSION 不符 → destroy 自退 → 自动拉起新 APK
+        // 的引擎（LocalAdbManager 版本自愈路径，v3.67 起久经验证）。
+        // 前提纪律：引擎代码有变动的版本必须同步 +1 EngineMain.ENGINE_VERSION。
         state = ok ? ST_DONE : ST_ERROR;
         status = ok
-                ? "✓ 已安装 " + newVersion + "（引擎已自清理，请点开 App 使用新版）"
+                ? "✓ 已安装 " + newVersion + "（请点开 App，引擎将自动换新）"
                 : "✗ 安装失败: " + (r == null ? "引擎无回包" : r.trim());
     }
 
