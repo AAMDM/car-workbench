@@ -1,7 +1,7 @@
 {
-  "versionCode": 607,
-  "versionName": "v3.107",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107/car-workbench-v3.107-607.apk",
-  "sha256": "9b6b1225f876de7831124507b1fba57510a41472e20a7a68a0a98c61fb677a8d",
-  "changelog": "工作流新增「打开应用」动作（root monkey 直启个人应用）；更新源迁移 Gitee 国内直连（GitHub 降为兜底）；安装完成后引擎自毁自动清理，点开 App 即全新引擎，不再需要手动重启。"
+  "versionCode": 609,
+  "versionName": "v3.107c",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107c/car-workbench-v3.107c-609.apk",
+  "sha256": "0368db984a1779ae1c36ec109fa9b1a5ceb540ec5b1b97595ead400133c68595",
+  "changelog": "引擎自毁修复：装完更新后引擎与 App 全部自动退出，点开 App 图标即全新引擎（无需手动重启）；同 v3.107 更新源迁移 Gitee。"
 }
