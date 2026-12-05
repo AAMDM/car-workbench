@@ -1,7 +1,7 @@
 {
-  "versionCode": 541,
-  "versionName": "v3.85",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.85/CarWorkbench-v3.85.apk",
-  "sha256": "83c9ab00001bd4f14720d2de6f1cbd8ffb1ccaf0c864e437bc1eb77139300a92",
-  "changelog": "新增音效库页：搜索/下载 suocheyinxiao.cn 音效到 /Music/（引擎 root 兜底写）、网络试听、本地音效试听/删除；修搜索参数与导航收起对齐。"
+  "versionCode": 554,
+  "versionName": "v3.91",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.91/CarWorkbench-v3.91.apk",
+  "sha256": "563aac7cdf72518412fa3dbd4734629f578b1a9638cd8d296670c94a14bf70ca",
+  "changelog": "优化外放切换：四态单卡+悬浮球内联快切+场景退出恢复先前值；工作流场景手动/按键触发退出动作修复（手动进出切换、同键再按退出）；盲区新增「回位关（灯灭即退）」档；音效试听按钮态修复。"
 }
