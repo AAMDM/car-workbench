@@ -1,7 +1,7 @@
 {
-  "versionCode": 559,
-  "versionName": "v3.93",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.93/CarWorkbench-v3.93.apk",
-  "sha256": "3030e74e1d933ec4a88e9d956bd15fea1606b80e99338c1e849e11fbc8e5f476",
-  "changelog": "全新「工作流广场」：浏览/按名称作者搜索/下载导入/多选上传投稿（同名自动加尾号）；工作流导出/导入；修广场投稿重名误判与浅色主题配色。"
+  "versionCode": 604,
+  "versionName": "v3.105",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.105/car-workbench-v3.105-604.apk",
+  "sha256": "90abfd595a28e9d45b38b9581497b66d6b51786f4fa54d4cee3a864c5f82bf1e",
+  "changelog": "修复哨兵录制问题：解锁退出不停止录制（退出链旧引用误判）、解锁退出宽限 3 分钟改 5 秒、恢复录制格式选择与哨兵页录制按钮；新增振动提示音：检测到振动自动切提示音外放播放所选音频，播完恢复原值。"
 }
