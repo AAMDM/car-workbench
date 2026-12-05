@@ -1,7 +1,7 @@
 {
-  "versionCode": 609,
-  "versionName": "v3.107c",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107c/car-workbench-v3.107c-609.apk",
-  "sha256": "0368db984a1779ae1c36ec109fa9b1a5ceb540ec5b1b97595ead400133c68595",
-  "changelog": "引擎自毁修复：装完更新后引擎与 App 全部自动退出，点开 App 图标即全新引擎（无需手动重启）；同 v3.107 更新源迁移 Gitee。"
+  "versionCode": 610,
+  "versionName": "v3.107d",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107d/car-workbench-v3.107d-610.apk",
+  "sha256": "f4b21afb9753580e3c77f3c84da0d6a2d5889a46b63d20a6f057347090970d75",
+  "changelog": "移除手动更新源设置（固定 Gitee 首选多源自动兜底）；修复总长未知时下载进度显示 0%（0.8MB/0.0MB）的问题。"
 }
