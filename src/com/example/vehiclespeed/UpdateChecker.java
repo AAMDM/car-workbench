@@ -324,20 +324,29 @@ public final class UpdateChecker {
         String r = b.shell("pm install -r '" + apk.getAbsolutePath() + "' 2>&1");
         boolean ok = r != null && r.contains("Success");
         if (ok) {
-            // v3.107 引擎自毁：pm install 只杀 App 进程，root app_process 引擎守护
-            // 杀不掉（v3.67 教训），不清理则用户重开 App 前一直跑旧引擎代码。
-            // 引擎自己 pkill 自己（防自匹配正则技巧同 LocalAdbManager.safe）：
-            // App 进程尚在 → 看门狗探到引擎死亡，立刻用新 APK 拉新引擎；
-            // App 进程已被 pm install 杀掉 → 用户点开 App 时自动拉新。
-            // 两种情况都收敛到全新引擎，不依赖版本号自增。回包随引擎死亡丢失，
-            // 超时/异常一律忽略（Sleep 1 先给首条回包留发送窗口）。
+            // v3.107c 引擎自毁 v2：v3.107 的 pkill -f 按 nice-name 匹配在这台车机
+            // 上杀不中（引擎 cmdline 可能不含 nice-name，v3.67 toybox 同款教训）。
+            // 改 kill -9 $PPID 直杀——引擎 shell 是 ProcessBuilder("/system/bin/sh","-c")
+            // 从引擎进程直接 fork（BridgeBinder.shell），sh 的 $PPID 就是引擎 pid，
+            // 零名字匹配必然命中；pkill 仅作兜底。回包随引擎死亡丢失，超时忽略。
             try {
                 String pkg = c0.getPackageName();
                 String mark = "[" + pkg.charAt(0) + "]" + pkg.substring(1)
                         + ":vs_engine";
-                b.shell("sleep 1; pkill -9 -f '" + mark + "' 2>&1");
+                b.shell("sleep 1; kill -9 $PPID 2>/dev/null; pkill -9 -f '" + mark
+                        + "' 2>/dev/null; true");
             } catch (Throwable ignore) {
             }
+            // v3.107c App 自杀：1.5s 后杀自己进程（等 kill 发出、引擎死亡），确保
+            // 看门狗来不及把引擎拉起——App/引擎全部退出，用户手动点开图标即
+            // 全新 App + 全新引擎。pm install 也可能已经杀了 App（两种时序都收敛）；
+            // 若引擎 kill 失败残留旧引擎，重开 App 时协议版本校验兜底清理。
+            AppCore.ui.postDelayed(() -> {
+                try {
+                    android.os.Process.killProcess(android.os.Process.myPid());
+                } catch (Throwable ignore) {
+                }
+            }, 1500);
         }
         state = ok ? ST_DONE : ST_ERROR;
         status = ok
