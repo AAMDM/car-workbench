@@ -1,7 +1,7 @@
 {
-  "versionCode": 554,
-  "versionName": "v3.91",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.91/CarWorkbench-v3.91.apk",
-  "sha256": "563aac7cdf72518412fa3dbd4734629f578b1a9638cd8d296670c94a14bf70ca",
-  "changelog": "优化外放切换：四态单卡+悬浮球内联快切+场景退出恢复先前值；工作流场景手动/按键触发退出动作修复（手动进出切换、同键再按退出）；盲区新增「回位关（灯灭即退）」档；音效试听按钮态修复。"
+  "versionCode": 559,
+  "versionName": "v3.93",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.93/CarWorkbench-v3.93.apk",
+  "sha256": "3030e74e1d933ec4a88e9d956bd15fea1606b80e99338c1e849e11fbc8e5f476",
+  "changelog": "全新「工作流广场」：浏览/按名称作者搜索/下载导入/多选上传投稿（同名自动加尾号）；工作流导出/导入；修广场投稿重名误判与浅色主题配色。"
 }
