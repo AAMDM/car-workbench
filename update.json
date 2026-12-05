@@ -1,7 +1,7 @@
 {
-  "versionCode": 604,
-  "versionName": "v3.105",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.105/car-workbench-v3.105-604.apk",
-  "sha256": "90abfd595a28e9d45b38b9581497b66d6b51786f4fa54d4cee3a864c5f82bf1e",
-  "changelog": "修复哨兵录制问题：解锁退出不停止录制（退出链旧引用误判）、解锁退出宽限 3 分钟改 5 秒、恢复录制格式选择与哨兵页录制按钮；新增振动提示音：检测到振动自动切提示音外放播放所选音频，播完恢复原值。"
+  "versionCode": 607,
+  "versionName": "v3.107",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107/car-workbench-v3.107-607.apk",
+  "sha256": "9b6b1225f876de7831124507b1fba57510a41472e20a7a68a0a98c61fb677a8d",
+  "changelog": "工作流新增「打开应用」动作（root monkey 直启个人应用）；更新源迁移 Gitee 国内直连（GitHub 降为兜底）；安装完成后引擎自毁自动清理，点开 App 即全新引擎，不再需要手动重启。"
 }
