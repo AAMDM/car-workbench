@@ -2,6 +2,6 @@
   "versionCode": 611,
   "versionName": "v3.107e",
   "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.107e/car-workbench-v3.107e-611.apk",
-  "sha256": "eabce0d73cff2157c5eda2ec005f9d62ea1328e40b33455ca3a3480be23d1335",
+  "sha256": "2914579cf1f0ea4ad7fa862d8620c607b4b67df7af7dd42cfdc0b97889c64524",
   "changelog": "撤销引擎/App 安装后自杀：引擎换新回归重开 App 时的协议版本校验自动换新（更稳，不碰 root 杀进程）。"
 }
