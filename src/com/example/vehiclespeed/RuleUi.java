@@ -5,11 +5,13 @@ import android.app.AlertDialog;
 import android.text.TextUtils;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,7 +20,7 @@ import java.util.concurrent.Executors;
  *   规则列表 -> 点条目（启停/编辑/删除）或「新建规则」 -> 编辑对话框
  *   触发：属性 + 比较符（等于/不等于/大于/小于/区间）+ 值（区间两个值）
  *   条件：两行，各为 属性 + 比较符（等于/不等于/大于/小于）+ 值，全 AND
- *   动作：三槽按序执行（P4），每槽 = 可选延时(ms) + 可选写入（车控/音频条目 + 写入值）；
+ *   动作：v3.94 动态行按序执行（新建默认 3 行可加减/排序/复制，引擎上限 32 步）；
  *         写动作失败按规则级重试次数（0~5）间隔 500ms 重试
  * 全部经 IVehicleBridge 规则管理接口在引擎侧落地（root 进程 + 磁盘持久化）。
  */
@@ -67,6 +69,7 @@ public final class RuleUi {
 
     /** 新建/编辑入口（页面「新建规则」按钮调用） */
     public static void openEditor(MainActivity act, IVehicleBridge bridge) {
+        refreshVarCacheAsync(act, null); // v3.96：预拉变量缓存（「变量」类别目标列表用）
         showEditor(act, bridge, null);
     }
 
@@ -382,36 +385,35 @@ public final class RuleUi {
         final Spinner spTrigOp = v.findViewById(R.id.spTrigOp);
         final EditText etTrigVal = v.findViewById(R.id.etTrigVal);
         final EditText etTrigVal2 = v.findViewById(R.id.etTrigVal2);
-        final Spinner spCond1 = v.findViewById(R.id.spCond1);
-        final Spinner spCondOp1 = v.findViewById(R.id.spCondOp1);
-        final EditText etCondVal1 = v.findViewById(R.id.etCondVal1);
-        final Spinner spCond2 = v.findViewById(R.id.spCond2);
-        final Spinner spCondOp2 = v.findViewById(R.id.spCondOp2);
-        final EditText etCondVal2 = v.findViewById(R.id.etCondVal2);
-        // 动作三槽（每槽：槽前延时 + 类别 + 目标 + 写入值）+ 重试次数（P4）
-        final EditText[] etDelays = {v.findViewById(R.id.etDelay1),
-                v.findViewById(R.id.etDelay2), v.findViewById(R.id.etDelay3)};
-        final Spinner[] spActCats = {v.findViewById(R.id.spActCat1),
-                v.findViewById(R.id.spActCat2), v.findViewById(R.id.spActCat3)};
-        final Spinner[] spActs = {v.findViewById(R.id.spAct1),
-                v.findViewById(R.id.spAct2), v.findViewById(R.id.spAct3)};
-        final EditText[] etActVals = {v.findViewById(R.id.etActVal1),
-                v.findViewById(R.id.etActVal2), v.findViewById(R.id.etActVal3)};
+        // v3.94 动态行容器：条件（默认 0 行）/ 动作（新建默认 3 行）/ 退出动作（默认 0 行），
+        // 每行 = ActRow/CondRow 状态包，行内控件程序化构建（复用现有联动辅助）
+        final LinearLayout llConds = v.findViewById(R.id.llConds);
+        final java.util.List<CondRow> condRows = new java.util.ArrayList<>();
+        final LinearLayout llActs = v.findViewById(R.id.llActs);
+        final java.util.List<ActRow> actRows = new java.util.ArrayList<>();
+        final LinearLayout llXActs = v.findViewById(R.id.llXActs);
+        final java.util.List<ActRow> xActRows = new java.util.ArrayList<>();
+        // v3.98 分支判断区（IF 条件 + THEN 动作 + ELSE 动作，勾选 cbBranch 展开）
+        final android.widget.CheckBox cbBranch = v.findViewById(R.id.cbBranch);
+        final android.view.View llBranch = v.findViewById(R.id.llBranch);
+        cbBranch.setOnCheckedChangeListener((b, checked) ->
+                llBranch.setVisibility(checked ? android.view.View.VISIBLE : android.view.View.GONE));
+        final LinearLayout llBConds = v.findViewById(R.id.llBConds);
+        final java.util.List<CondRow> bCondRows = new java.util.ArrayList<>();
+        final LinearLayout llBThen = v.findViewById(R.id.llBThen);
+        final java.util.List<ActRow> bThenRows = new java.util.ArrayList<>();
+        final LinearLayout llBElse = v.findViewById(R.id.llBElse);
+        final java.util.List<ActRow> bElseRows = new java.util.ArrayList<>();
         final EditText etRetry = v.findViewById(R.id.etRetry);
         final EditText etCooldown = v.findViewById(R.id.etCooldown);
-        // UI-1：6 个值输入位置的枚举快选 Spinner（有 enumSpec 的属性选择即填值）
+        // UI-1：触发行枚举快选 Spinner（有 enumSpec 的属性选择即填值）
         final Spinner spTrigEnum = v.findViewById(R.id.spTrigEnum);
-        final Spinner spCondEnum1 = v.findViewById(R.id.spCondEnum1);
-        final Spinner spCondEnum2 = v.findViewById(R.id.spCondEnum2);
-        final Spinner[] spEnums = {v.findViewById(R.id.spActEnum1),
-                v.findViewById(R.id.spActEnum2), v.findViewById(R.id.spActEnum3)};
-        // v1.41：播放槽「浏览」按钮（选中播放条目才显示），点击弹文件浏览器回填路径
-        final android.widget.Button[] btnBrowses = {v.findViewById(R.id.btnBrowse1),
-                v.findViewById(R.id.btnBrowse2), v.findViewById(R.id.btnBrowse3)};
-        for (int i = 0; i < btnBrowses.length; i++) {
-            final int slot = i;
-            btnBrowses[i].setOnClickListener(v2 -> FilePicker.pick(act, etActVals[slot]));
-        }
+        // ---- v3.64：循环播放开关 + 场景规则退出动作区（v3.94 动态行，见 llXActs） ----
+        final android.widget.CheckBox cbPlayLoop = v.findViewById(R.id.cbPlayLoop);
+        final android.widget.CheckBox cbScene = v.findViewById(R.id.cbScene);
+        final android.view.View llXScene = v.findViewById(R.id.llXScene);
+        cbScene.setOnCheckedChangeListener((b, checked) ->
+                llXScene.setVisibility(checked ? android.view.View.VISIBLE : android.view.View.GONE));
         // v1.43/v1.44 按键触发：捕获开关（选按键条目才显示按钮）。
         // v1.44 主通道 = HAL 层捕获（startKeyCapture：临时订阅 289475088 直读 HAL 事件，
         // 系统拦截的键也能收到）；KeyEvent 分发监听保留作后备（能注入窗口的键，更快）。
@@ -454,18 +456,10 @@ public final class RuleUi {
             act.stopKeyCapture();
         };
 
-        // ---- v1.37 分类联动数据：触发与动作槽的条目列表按类别动态重建 ----
+        // ---- v1.37 分类联动数据：触发条目列表按类别动态重建 ----
         // 触发类别：0=车辆控制 1=能量状态 2=按键 3=手动触发（初始 -1：保证首次 apply 不被防抖跳过）
         final int TRIG_MANUAL = 3;
         final int[] lastTrigCat = {-1};
-        // 动作槽类别：0=（无）1=车辆控制 2=能量状态 3=音频 4=媒体（初始 -1 同上）
-        final int[] lastActCat = {-1, -1, -1};
-        // 每槽当前条目列表（applyActCat 重建内容，引用不变供 listener 读取）
-        final ArrayList<PropCatalog.Entry>[] slotEntries = new ArrayList[]{
-                new ArrayList<PropCatalog.Entry>(), new ArrayList<PropCatalog.Entry>(),
-                new ArrayList<PropCatalog.Entry>()};
-        // 播放槽的通道（1=媒体 5=提示）
-        final int[] slotUsage = {1, 1, 1};
         // 触发条目列表（按类别重建）
         final ArrayList<PropCatalog.Entry> trigEntries = new ArrayList<>();
 
@@ -481,19 +475,15 @@ public final class RuleUi {
                 condEntries.add(e);
             }
         }
+        // v3.99 条件下拉追加变量条目（缓存先同步补 + 异步刷新重建各条件行 adapter）
+        appendVarConds(condNames, condEntries);
+        refreshVarCacheAsync(act, () -> refreshCondRowsAdapters(act,
+                condNames, condEntries,
+                java.util.Arrays.asList(condRows, bCondRows)));
 
         spTrigCat.setAdapter(ad(act, arr(new String[]{
                 PropCatalog.G_VEH, PropCatalog.G_ENERGY, PropCatalog.G_KEY, "手动触发"})));
         spTrigOp.setAdapter(ad(act, arr(OP_LABELS)));
-        spCond1.setAdapter(ad(act, condNames));
-        spCondOp1.setAdapter(ad(act, arr(COND_OP_LABELS)));
-        spCond2.setAdapter(ad(act, condNames));
-        spCondOp2.setAdapter(ad(act, arr(COND_OP_LABELS)));
-        for (Spinner sp : spActCats) {
-            sp.setAdapter(ad(act, arr(new String[]{
-                    "（无）", PropCatalog.G_VEH, PropCatalog.G_ENERGY,
-                    PropCatalog.G_AUDIO, PropCatalog.G_MEDIA, "开关取反"})));
-        }
 
         // 触发类别切换：重建触发条目列表；手动触发 -> 隐藏属性行、显示钉选开关
         // （回调统一读 getSelectedItemPosition 而非回调 pos：免疫 setAdapter/setSelection 的陈旧回调）
@@ -512,39 +502,29 @@ public final class RuleUi {
             }
         });
 
-        // 动作槽类别切换：重建该槽条目列表（（无）=跳过此槽）
-        for (int i = 0; i < spActCats.length; i++) {
-            final int slot = i;
-            applyActCat(act, slot, spActCats[slot].getSelectedItemPosition(), lastActCat,
-                    slotEntries, spActs);
-            spActCats[slot].setOnItemSelectedListener(
-                    new android.widget.AdapterView.OnItemSelectedListener() {
-                        @Override
-                        public void onItemSelected(android.widget.AdapterView<?> p,
-                                                   android.view.View v2, int pos, long id) {
-                            applyActCat(act, slot, spActCats[slot].getSelectedItemPosition(),
-                                    lastActCat, slotEntries, spActs);
-                        }
-
-                        @Override
-                        public void onNothingSelected(android.widget.AdapterView<?> p) {
-                        }
-                    });
-        }
-
-        // P6+UI-1 打磨：选中条目变化 -> 更新 hint + 重建快选 Spinner（播放条目=路径+通道模式）
-        // v1.43：触发行额外传「按键捕获」按钮（按键条目才显示）
+        // v3.94 动态行接线：触发行值辅助 + 添加按钮 + 新建默认 1 个动作行（v3.95）
         bindPropValueUi(spTrig, trigEntries, etTrigVal, spTrigEnum, "触发值1", act,
                 -1, null, null, btnCapKey);
-        bindPropValueUi(spCond1, condEntries, etCondVal1, spCondEnum1, "条件1的值", act,
-                -1, null, null, null);
-        bindPropValueUi(spCond2, condEntries, etCondVal2, spCondEnum2, "条件2的值", act,
-                -1, null, null, null);
-        for (int i = 0; i < spActs.length; i++) {
-            String defHint = i == 0 ? "动作1写入值" : "动作" + (i + 1) + "写入值";
-            bindPropValueUi(spActs[i], slotEntries[i], etActVals[i], spEnums[i], defHint, act,
-                    i, slotUsage, btnBrowses, null);
+        if (edit == null) {
+            addActRow(act, llActs, actRows, condNames, condEntries, "动作1", -1);
         }
+        ((android.widget.Button) v.findViewById(R.id.btnAddAct)).setOnClickListener(v2 ->
+                addActRow(act, llActs, actRows, condNames, condEntries,
+                        "动作" + (actRows.size() + 1), -1));
+        ((android.widget.Button) v.findViewById(R.id.btnAddCond)).setOnClickListener(v2 ->
+                addCondRow(act, llConds, condRows, condNames, condEntries));
+        ((android.widget.Button) v.findViewById(R.id.btnAddXAct)).setOnClickListener(v2 ->
+                addActRow(act, llXActs, xActRows, condNames, condEntries,
+                        "退出动作" + (xActRows.size() + 1), -1));
+        // v3.98 分支区添加按钮
+        ((android.widget.Button) v.findViewById(R.id.btnAddBCond)).setOnClickListener(v2 ->
+                addCondRow(act, llBConds, bCondRows, condNames, condEntries));
+        ((android.widget.Button) v.findViewById(R.id.btnAddBThen)).setOnClickListener(v2 ->
+                addActRow(act, llBThen, bThenRows, condNames, condEntries,
+                        "那么动作" + (bThenRows.size() + 1), -1));
+        ((android.widget.Button) v.findViewById(R.id.btnAddBElse)).setOnClickListener(v2 ->
+                addActRow(act, llBElse, bElseRows, condNames, condEntries,
+                        "否则动作" + (bElseRows.size() + 1), -1));
 
         // 编辑模式预填
         if (edit != null) {
@@ -566,7 +546,8 @@ public final class RuleUi {
                     }
                 }
                 spTrigCat.setSelection(catPos);
-                applyTrigCat(act, catPos, lastTrigCat, trigEntries, spTrig, trigPropBox, rowPinned);
+                applyTrigCat(act, catPos, lastTrigCat, trigEntries, spTrig, trigPropBox,
+                        rowPinned);
                 int ti = trigEntries.indexOf(te);
                 if (ti >= 0) spTrig.setSelection(ti);
                 spTrigOp.setSelection(opIndex(OPS, edit.trigOp));
@@ -574,97 +555,104 @@ public final class RuleUi {
                     etTrigVal2.setText(String.valueOf(edit.trigValue2));
                 }
             }
-            if (edit.conds.length > 0) {
-                RuleEngine.Cond c1 = edit.conds[0];
-                int c1i = findEntryIndex(condEntries, c1.prop);
-                if (c1i >= 0) spCond1.setSelection(c1i);
-                spCondOp1.setSelection(opIndex(COND_OPS, c1.op));
-                etCondVal1.setText(String.valueOf(c1.value));
+            // v3.94 条件回填（动态行，条数不限）
+            for (RuleEngine.Cond c : edit.conds) {
+                CondRow cr = addCondRow(act, llConds, condRows, condNames, condEntries);
+                if (cr == null) {
+                    break; // 超上限已提示
+                }
+                int ci = condBackfillIndex(condNames, condEntries, c);
+                if (ci >= 0) {
+                    cr.spCond.setSelection(ci);
+                }
+                cr.spOp.setSelection(opIndex(COND_OPS, c.op));
+                // v3.96 值引用变量回填 @名
+                cr.etVal.setText(c.ref != null ? c.ref : String.valueOf(c.value));
             }
-            if (edit.conds.length > 1) {
-                RuleEngine.Cond c2 = edit.conds[1];
-                int c2i = findEntryIndex(condEntries, c2.prop);
-                if (c2i >= 0) spCond2.setSelection(c2i);
-                spCondOp2.setSelection(opIndex(COND_OPS, c2.op));
-                etCondVal2.setText(String.valueOf(c2.value));
-            }
-            // 动作序列回填（P4+P5）：delay 归属当前槽的「槽前延时」，写入动作回填当前槽后前进一格
-            //   [delay500, 写A, delay300, 写B] -> 槽1(延时500,写A) 槽2(延时300,写B)
-            // v1.37：按动作类型先定类别（车辆/能量/音频/媒体），再在类别条目里对位
-            int slot = 0;
-            boolean truncated = false;
-            for (RuleEngine.Action a : edit.actions) {
-                if (slot >= spActs.length) {
-                    truncated = true;
-                    break;
-                }
-                if (RuleEngine.Action.T_DELAY.equals(a.type)) {
-                    etDelays[slot].setText(String.valueOf(a.ms));
-                    continue;
-                }
-                int catPos;
-                PropCatalog.Entry ae;
-                if (RuleEngine.Action.T_TOGGLE.equals(a.type)) {
-                    // v3.63 开关取反：类别 5，按目标 id 对位合成条目
-                    catPos = 5;
-                    ae = null;
-                    for (PropCatalog.Entry e : toggleEntries()) {
-                        if (a.method != null && e.audioSet != null
-                                && e.audioSet.equals(a.method)) {
-                            ae = e;
-                            break;
-                        }
-                    }
-                } else if (RuleEngine.Action.T_PLAY.equals(a.type)) {
-                    catPos = 4; // 媒体
-                    ae = findPlayEntry();
-                } else if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
-                    catPos = 4; // 媒体（v1.47 TTS 条目同属媒体类别）
-                    ae = findTtsEntry();
-                } else if (RuleEngine.Action.T_AUDIO.equals(a.type)) {
-                    catPos = 3; // 音频
-                    ae = null;
-                    for (PropCatalog.Entry e : all) {
-                        if (e.isAudio() && a.method != null && a.method.equals(e.audioSet)) {
-                            ae = e;
-                            break;
-                        }
-                    }
-                } else {
-                    ae = findEntryByVehicle(all, a.propId, a.area);
-                    catPos = (ae != null && PropCatalog.G_ENERGY.equals(PropCatalog.groupOf(ae)))
-                            ? 2 : 1;
-                }
-                if (ae != null) {
-                    spActCats[slot].setSelection(catPos);
-                    applyActCat(act, slot, catPos, lastActCat, slotEntries, spActs);
-                    int ai = slotEntries[slot].indexOf(ae);
-                    if (ai >= 0) {
-                        spActs[slot].setSelection(ai);
-                    }
-                    if (RuleEngine.Action.T_PLAY.equals(a.type)) {
-                        etActVals[slot].setText(a.path);
-                        slotUsage[slot] = a.usage > 0 ? a.usage : 1;
-                    } else if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
-                        // TTS：path 字段复用存文本、usage 字段复用存优先级（v1.47）
-                        etActVals[slot].setText(a.path);
-                        slotUsage[slot] = (a.usage >= 0 && a.usage <= 3) ? a.usage : 1;
-                    } else if (!RuleEngine.Action.T_TOGGLE.equals(a.type)) {
-                        // v3.63 toggle：值由目标表带出，值框由 applySlotItem 禁用清空
-                        etActVals[slot].setText(String.valueOf(a.value));
-                    } else {
-                        etActVals[slot].setText("");
-                    }
-                    // 同步刷新该槽值输入辅助（hint/输入类型/快选），不等异步回调
-                    applySlotItem(slotEntries[slot], Math.max(0, spActs[slot]
-                                    .getSelectedItemPosition()), etActVals[slot], spEnums[slot],
-                            "动作" + (slot + 1) + "写入值", act, slot, slotUsage, btnBrowses,
-                            null);
-                }
-                slot++;
-            }
+            // v3.94 动作序列回填（动态行，行数上限 32=引擎防呆）：
+            //   延时挂到「当前空行」的槽前延时；没有空行就开新行（连续延时=多个仅延时行，
+            //   执行顺序与原序列一致）；写动作填当前行后清空 cur，下一个动作开新行。
+            //   [delay500, 写A, delay300, 写B, delay800] -> 行1(延时500,写A) 行2(延时300,写B) 行3(延时800)
+            boolean truncated = fillActRows(act, llActs, actRows, condNames, condEntries,
+                    all, edit.actions, cbPlayLoop, "动作");
+            truncated |= fillActRows(act, llBThen, bThenRows, condNames, condEntries,
+                    all, edit.bThen, cbPlayLoop, "那么动作");
+            truncated |= fillActRows(act, llBElse, bElseRows, condNames, condEntries,
+                    all, edit.bElse, cbPlayLoop, "否则动作");
             if (truncated) {
-                toast(act, "该规则动作超过编辑器 3 槽容量，超出部分未回填，保存将丢失");
+                toast(act, "该规则动作超过编辑器 " + MAX_EDIT_ROWS
+                        + " 步上限，超出部分未回填，保存将丢失");
+            }
+            // v3.98 分支判断回填（勾选展开分支区 + 条件行逐条回填）
+            if (edit.bConds != null) {
+                cbBranch.setChecked(true); // listener 展开 llBranch
+                boolean btrunc = false;
+                for (RuleEngine.Cond c : edit.bConds) {
+                    CondRow cr = addCondRow(act, llBConds, bCondRows, condNames, condEntries);
+                    if (cr == null) {
+                        btrunc = true;
+                        break;
+                    }
+                    int ci = condBackfillIndex(condNames, condEntries, c);
+                    if (ci >= 0) {
+                        cr.spCond.setSelection(ci);
+                    }
+                    cr.spOp.setSelection(opIndex(COND_OPS, c.op));
+                    cr.etVal.setText(c.ref != null ? c.ref : String.valueOf(c.value));
+                }
+                if (btrunc) {
+                    toast(act, "分支条件超过编辑器 " + MAX_EDIT_CONDS
+                            + " 条上限，超出部分未回填，保存将丢失");
+                }
+            }
+            // v3.64 退出动作回填（场景规则，动态行）
+            if (edit.exitActions.length > 0) {
+                cbScene.setChecked(true); // listener 展开 llXScene
+                boolean xtrunc = false;
+                for (RuleEngine.Action a : edit.exitActions) {
+                    if (RuleEngine.Action.T_DELAY.equals(a.type)) {
+                        continue; // 旧编辑器退出动作无延时，兜底跳过（解析不受影响）
+                    }
+                    ActRow xr = addActRow(act, llXActs, xActRows, condNames, condEntries,
+                            "退出动作" + (xActRows.size() + 1), -1);
+                    if (xr == null) {
+                        xtrunc = true;
+                        break;
+                    }
+                    int[] catPosOut = {0};
+                    PropCatalog.Entry ae = classifyAction(a, all, catPosOut);
+                    if (ae != null) {
+                        xr.spCat.setSelection(catPosOut[0]);
+                        applyActCat(act, catPosOut[0], xr.lastCat, xr.entries, xr.spAct);
+                        int ai = indexOfEntry(xr.entries, ae);
+                        if (ai >= 0) {
+                            xr.spAct.setSelection(ai);
+                        }
+                        if (RuleEngine.Action.T_PLAY.equals(a.type)) {
+                            xr.etVal.setText(a.path);
+                            xr.usage[0] = a.usage > 0 ? a.usage : 1;
+                        } else if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
+                            xr.etVal.setText(a.path);
+                            xr.usage[0] = (a.usage >= 0 && a.usage <= 3) ? a.usage : 1;
+                        } else if (RuleEngine.Action.T_VAR.equals(a.type)) {
+                            // v3.97 变量动作回填：op 转回带符号操作数（+10/-10/10）
+                            xr.etVal.setText(varOperand(a));
+                        } else if (!RuleEngine.Action.T_TOGGLE.equals(a.type)
+                                && !RuleEngine.Action.T_STOP.equals(a.type)) {
+                            // v3.96 值引用变量回填 @名
+                            xr.etVal.setText(a.ref != null ? a.ref : String.valueOf(a.value));
+                        } else {
+                            xr.etVal.setText("");
+                        }
+                        applySlotItem(xr.entries, Math.max(0, xr.spAct.getSelectedItemPosition()),
+                                xr.etVal, xr.spEnum, xr.label + "写入值", act, 0,
+                                xr.usage, xr.browse, null);
+                    }
+                }
+                if (xtrunc) {
+                    toast(act, "退出动作超过编辑器 " + MAX_EDIT_ROWS
+                            + " 步上限，超出部分未回填，保存将丢失");
+                }
             }
             if (edit.retry > 0) {
                 etRetry.setText(String.valueOf(edit.retry));
@@ -678,13 +666,12 @@ public final class RuleUi {
                 .setTitle(edit == null ? "新建规则" : "编辑规则")
                 .setView(v)
                 .setPositiveButton("保存", (d, w) -> {
-                    String json = buildJson(trigEntries, condEntries, slotEntries,
+                    String json = buildJson(trigEntries, condEntries,
                             spTrigCat, lastTrigCat, cbPinned,
                             spTrig, spTrigOp, etTrigVal, etTrigVal2,
-                            spCond1, spCondOp1, etCondVal1,
-                            spCond2, spCondOp2, etCondVal2,
-                            etDelays, spActs, etActVals, etRetry, etCooldown, etName, act,
-                            lastActCat, slotUsage);
+                            condRows, actRows, xActRows,
+                            etRetry, etCooldown, etName, act, cbScene, cbPlayLoop,
+                            cbBranch, bCondRows, bThenRows, bElseRows);
                     if (json == null) {
                         return; // 校验失败已提示
                     }
@@ -728,6 +715,569 @@ public final class RuleUi {
         dlg.show();
     }
 
+    // ==================== v3.94 动态行（条件 / 动作 / 退出动作） ====================
+
+    private static final int MAX_EDIT_ROWS = 32;   // 编辑器动作行上限（与引擎 MAX_ACTIONS 对齐）
+    private static final int MAX_EDIT_CONDS = 8;   // 编辑器条件行上限（防呆）
+
+    // ---- v3.96 全局变量（编辑器「变量」类别目标列表数据源）----
+
+    /** 变量名缓存（VarDialog 变更时同步；编辑器拉取后更新） */
+    static final java.util.ArrayList<String> VAR_CACHE = new java.util.ArrayList<>();
+
+    private static long varFetchAt = 0;   // 上次拉取时间（3s 防抖，避免每行每次选类别都拉）
+
+    /** VarDialog 变更后回写缓存（编辑器打开中的「变量」行下次重建时生效） */
+    static void setVarCache(java.util.List<String> names) {
+        VAR_CACHE.clear();
+        VAR_CACHE.addAll(names);
+        varFetchAt = System.currentTimeMillis();
+    }
+
+    /** 后台拉引擎变量列表刷新缓存；onDone 在 UI 线程回调（拉完无论成败都回） */
+    static void refreshVarCacheAsync(Activity act, Runnable onDone) {
+        AppCore.exe.execute(() -> {
+            java.util.ArrayList<String> names = new java.util.ArrayList<>();
+            try {
+                if (AppCore.bridge instanceof SocketBridge) {
+                    String r = ((SocketBridge) AppCore.bridge).rawCall("varList");
+                    org.json.JSONObject vars = new org.json.JSONObject(r)
+                            .optJSONObject("vars");
+                    if (vars != null) {
+                        java.util.Iterator<String> it = vars.keys();
+                        while (it.hasNext()) {
+                            names.add(it.next());
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            Collections.sort(names);
+            setVarCache(names);
+            if (onDone != null) {
+                AppCore.ui.post(onDone);
+            }
+        });
+    }
+
+    /** 变量目标条目（合成：audioSet 携带变量名；vn=null 为「无变量」占位） */
+    private static PropCatalog.Entry varEntry(String vn) {
+        return new PropCatalog.Entry(
+                vn == null ? "（无变量）" : "变量:" + vn,
+                vn == null ? "var_" : "var_" + vn,
+                0, 0, false, null, PropCatalog.DOMAIN_VEHICLE, vn, null);
+    }
+
+    /** v3.99 条件数据源追加「变量:X」条目（幂等：先清旧变量条目再按 VAR_CACHE 追加到末尾） */
+    private static void appendVarConds(ArrayList<String> condNames,
+                                       ArrayList<PropCatalog.Entry> condEntries) {
+        for (int i = condEntries.size() - 1; i >= 1; i--) {
+            PropCatalog.Entry e = condEntries.get(i);
+            if (e != null && e.name != null && e.name.startsWith("var_")) {
+                condNames.remove(i);
+                condEntries.remove(i);
+            }
+        }
+        for (String vn : VAR_CACHE) {
+            condNames.add("变量:" + vn);
+            condEntries.add(varEntry(vn));
+        }
+    }
+
+    /** v3.99 变量列表拉到后：更新数据源并重建全部条件行 adapter（按选中名对位，防丢选中） */
+    private static void refreshCondRowsAdapters(Activity act,
+                                                ArrayList<String> condNames,
+                                                ArrayList<PropCatalog.Entry> condEntries,
+                                                java.util.List<java.util.List<CondRow>> rowLists) {
+        // 改数据源前先记录各行当前选中名
+        ArrayList<ArrayList<String>> sels = new ArrayList<>();
+        for (java.util.List<CondRow> rows : rowLists) {
+            ArrayList<String> s = new ArrayList<>();
+            for (CondRow r : rows) {
+                int sel = r.spCond.getSelectedItemPosition();
+                s.add(sel >= 0 && sel < condNames.size() ? condNames.get(sel) : null);
+            }
+            sels.add(s);
+        }
+        appendVarConds(condNames, condEntries);
+        for (int i = 0; i < rowLists.size(); i++) {
+            java.util.List<CondRow> rows = rowLists.get(i);
+            for (int j = 0; j < rows.size(); j++) {
+                CondRow r = rows.get(j);
+                r.condNames = condNames;
+                r.condEntries = condEntries;
+                r.spCond.setAdapter(ad(act, condNames));
+                String cur = sels.get(i).get(j);
+                if (cur != null) {
+                    int np = condNames.indexOf(cur);
+                    if (np >= 0) {
+                        r.spCond.setSelection(np);
+                    }
+                }
+            }
+        }
+    }
+
+    /** v3.97 变量动作回填：op（add/sub/set）转回带符号操作数（+10 / -10 / 10），与保存侧符号解析互逆 */
+    private static String varOperand(RuleEngine.Action a) {
+        if ("add".equals(a.method)) {
+            return "+" + a.value;
+        }
+        if ("sub".equals(a.method)) {
+            return "-" + a.value;
+        }
+        return String.valueOf(a.value);
+    }
+
+    /** v3.94 动作行状态包：length-1 数组形式直接复用现有联动辅助（applyActCat 等） */
+    private static final class ActRow {
+        LinearLayout view;
+        EditText etDelay;
+        Spinner spCat;
+        Spinner spAct;
+        Spinner spEnum;
+        EditText etVal;
+        String label = "动作";
+        final int[] lastCat = {-1};
+        final ArrayList<PropCatalog.Entry> entries = new ArrayList<>();
+        final ArrayList<PropCatalog.Entry>[] entriesArr = new ArrayList[]{entries};
+        final int[] usage = {1};
+        final android.widget.Button[] browse = new android.widget.Button[1];
+    }
+
+    /** v3.94 条件行状态包 */
+    private static final class CondRow {
+        LinearLayout view;
+        Spinner spCond;
+        Spinner spOp;
+        EditText etVal;
+        Spinner spEnum;
+        // 数据源（复制行时需要重建 adapter）
+        ArrayList<String> condNames;
+        ArrayList<PropCatalog.Entry> condEntries;
+    }
+
+    private static int dp(android.content.Context c, float v) {
+        return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    /**
+     * v3.94 新建动作行（延时 + 类别 + 目标 + 值/枚举快选/浏览），加入容器与列表。
+     * at=-1 追加末尾；行内联动复用 applyActCat/bindPropValueUi（本行 length-1 数组）。
+     * 长按行弹：删除 / 上移 / 下移 / 复制。超 32 行拒绝并提示。
+     */
+    private static ActRow addActRow(MainActivity act, LinearLayout parent,
+                                    java.util.List<ActRow> rows,
+                                    ArrayList<String> condNames,
+                                    ArrayList<PropCatalog.Entry> condEntries,
+                                    String label, int at) {
+        if (rows.size() >= MAX_EDIT_ROWS) {
+            toast(act, "最多 " + MAX_EDIT_ROWS + " 步（引擎防呆上限）");
+            return null;
+        }
+        android.content.Context c = act;
+        final ActRow r = new ActRow();
+        r.label = label;
+
+        // 行 1：延时 + 类别 + 目标
+        LinearLayout top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        EditText etDelay = new EditText(c);
+        etDelay.setHint("延时ms");
+        etDelay.setTextSize(11);
+        etDelay.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        etDelay.setBackgroundResource(R.drawable.shape_input);
+        etDelay.setPadding(dp(c, 6), 0, dp(c, 6), 0);
+        etDelay.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 90), dp(c, 38)));
+        Spinner spCat = new Spinner(c);
+        spCat.setBackgroundResource(R.drawable.shape_input);
+        LinearLayout.LayoutParams lpCat = new LinearLayout.LayoutParams(dp(c, 110), dp(c, 38));
+        lpCat.leftMargin = dp(c, 4);
+        spCat.setLayoutParams(lpCat);
+        Spinner spAct = new Spinner(c);
+        spAct.setBackgroundResource(R.drawable.shape_input);
+        LinearLayout.LayoutParams lpAct = new LinearLayout.LayoutParams(0, dp(c, 38), 1f);
+        lpAct.leftMargin = dp(c, 4);
+        spAct.setLayoutParams(lpAct);
+        // v3.95 行菜单按钮「☰」：单击弹删除/上移/下移/复制（长按只在空隙生效，子控件消费触摸）
+        android.widget.Button btnRowMenu = new android.widget.Button(c);
+        btnRowMenu.setText("☰");
+        btnRowMenu.setTextSize(14);
+        btnRowMenu.setTextColor(0xFFBBBBBB);
+        btnRowMenu.setBackgroundResource(R.drawable.shape_input);
+        btnRowMenu.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams lpMenu = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 38));
+        lpMenu.leftMargin = dp(c, 4);
+        btnRowMenu.setLayoutParams(lpMenu);
+        top.addView(etDelay);
+        top.addView(spCat);
+        top.addView(spAct);
+        top.addView(btnRowMenu);
+        LinearLayout.LayoutParams lpTop = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpTop.bottomMargin = dp(c, 3); // v3.95 行内两排间留缝
+        top.setLayoutParams(lpTop);
+
+        // 行 2：写入值 + 枚举快选 + 浏览
+        LinearLayout bot = new LinearLayout(c);
+        bot.setOrientation(LinearLayout.HORIZONTAL);
+        bot.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        EditText etVal = new EditText(c);
+        etVal.setTextSize(13);
+        etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        etVal.setBackgroundResource(R.drawable.shape_input);
+        etVal.setPadding(dp(c, 8), 0, dp(c, 8), 0);
+        etVal.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Spinner spEnum = new Spinner(c);
+        spEnum.setBackgroundResource(R.drawable.shape_input);
+        LinearLayout.LayoutParams lpEnum = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lpEnum.leftMargin = dp(c, 4);
+        spEnum.setLayoutParams(lpEnum);
+        android.widget.Button btnBrowse = new android.widget.Button(c);
+        btnBrowse.setText("浏览");
+        btnBrowse.setTextSize(12);
+        btnBrowse.setTextColor(0xFFEEEEEE);
+        btnBrowse.setVisibility(android.view.View.GONE);
+        LinearLayout.LayoutParams lpBtn = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT);
+        lpBtn.leftMargin = dp(c, 4);
+        btnBrowse.setLayoutParams(lpBtn);
+        bot.addView(etVal);
+        bot.addView(spEnum);
+        bot.addView(btnBrowse);
+
+        r.view = new LinearLayout(c);
+        r.view.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lpRow = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpRow.bottomMargin = dp(c, 10); // v3.95 行间放宽 6→10
+        r.view.setLayoutParams(lpRow);
+        r.view.addView(top);
+        r.view.addView(bot);
+
+        r.etDelay = etDelay;
+        r.spCat = spCat;
+        r.spAct = spAct;
+        r.spEnum = spEnum;
+        r.etVal = etVal;
+        r.browse[0] = btnBrowse;
+
+        btnBrowse.setOnClickListener(v2 -> FilePicker.pick(act, r.etVal));
+        btnRowMenu.setOnClickListener(v2 -> actRowMenu(act, parent, rows, r));
+
+        // 类别联动（复用现有辅助，传本行 length-1 数组）
+        spCat.setAdapter(ad(act, arr(new String[]{
+                "（无）", PropCatalog.G_VEH, PropCatalog.G_ENERGY,
+                PropCatalog.G_AUDIO, PropCatalog.G_MEDIA, "开关取反", "变量", "打开应用",
+                "关闭应用"})));
+        applyActCat(act, spCat.getSelectedItemPosition(), r.lastCat, r.entries, r.spAct);
+        spCat.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> p, android.view.View v2,
+                                       int pos, long id) {
+                applyActCat(act, spCat.getSelectedItemPosition(),
+                        r.lastCat, r.entries, r.spAct);
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> p) {
+            }
+        });
+        bindPropValueUi(r.spAct, r.entries, r.etVal, r.spEnum, label + "写入值",
+                act, 0, r.usage, r.browse, null);
+
+        android.view.View.OnLongClickListener menu = v2 -> {
+            actRowMenu(act, parent, rows, r);
+            return true;
+        };
+        top.setOnLongClickListener(menu);
+        bot.setOnLongClickListener(menu);
+
+        if (at >= 0 && at <= parent.getChildCount()) {
+            parent.addView(r.view, at);
+            rows.add(Math.min(at, rows.size()), r);
+        } else {
+            parent.addView(r.view);
+            rows.add(r);
+        }
+        return r;
+    }
+
+    /** v3.94 动作行长按菜单：删除 / 上移 / 下移 / 复制 */
+    private static void actRowMenu(MainActivity act, LinearLayout parent,
+                                   java.util.List<ActRow> rows, ActRow r) {
+        String[] items = {"🗑 删除此步骤", "⬆ 上移", "⬇ 下移", "⧉ 复制此步骤"};
+        new AlertDialog.Builder(act)
+                .setTitle(r.label)
+                .setItems(items, (d, w) -> {
+                    int i = rows.indexOf(r);
+                    if (i < 0) {
+                        return;
+                    }
+                    if (w == 0) {
+                        parent.removeView(r.view);
+                        rows.remove(i);
+                    } else if (w == 1 && i > 0) {
+                        parent.removeView(r.view);
+                        parent.addView(r.view, i - 1);
+                        rows.remove(i);
+                        rows.add(i - 1, r);
+                    } else if (w == 2 && i < rows.size() - 1) {
+                        parent.removeView(r.view);
+                        parent.addView(r.view, i + 1);
+                        rows.remove(i);
+                        rows.add(i + 1, r);
+                    } else if (w == 3) {
+                        copyActRow(act, parent, rows, r, i + 1);
+                    }
+                })
+                .show();
+    }
+
+    /**
+     * v3.98 动作数组回填到动态行容器（动作序列/分支 THEN/ELSE 共用；退出动作保持原路径）。
+     * 延时挂当前空行、无空行开新行；classifyAction 对位 + 值框回填 + 值输入辅助同步。
+     * 返回 true=有动作超上限被截断（调用方统一 toast）。
+     */
+    private static boolean fillActRows(MainActivity act, LinearLayout parent,
+                                       java.util.List<ActRow> rows,
+                                       ArrayList<String> condNames,
+                                       ArrayList<PropCatalog.Entry> condEntries,
+                                       PropCatalog.Entry[] all,
+                                       RuleEngine.Action[] actions,
+                                       android.widget.CheckBox cbPlayLoop, String prefix) {
+        ActRow cur = null;
+        boolean truncated = false;
+        for (RuleEngine.Action a : actions) {
+            if (RuleEngine.Action.T_DELAY.equals(a.type)) {
+                int ms = Math.min(a.ms, MAX_DELAY_MS);
+                if (cur != null && cur.lastCat[0] <= 0 && parseInt(cur.etDelay) == null) {
+                    cur.etDelay.setText(String.valueOf(ms)); // 挂到当前空行
+                } else {
+                    cur = addActRow(act, parent, rows, condNames, condEntries,
+                            prefix + (rows.size() + 1), -1);
+                    if (cur == null) {
+                        truncated = true;
+                        break;
+                    }
+                    cur.etDelay.setText(String.valueOf(ms));
+                }
+                continue;
+            }
+            if (cur == null) {
+                cur = addActRow(act, parent, rows, condNames, condEntries,
+                        prefix + (rows.size() + 1), -1);
+                if (cur == null) {
+                    truncated = true;
+                    break;
+                }
+            }
+            int[] catPosOut = {0};
+            PropCatalog.Entry ae = classifyAction(a, all, catPosOut);
+            if (RuleEngine.Action.T_PLAY.equals(a.type) && a.ms == 1) {
+                cbPlayLoop.setChecked(true); // v3.64：循环播放标志回填
+            }
+            if (ae != null) {
+                cur.spCat.setSelection(catPosOut[0]);
+                applyActCat(act, catPosOut[0], cur.lastCat, cur.entries, cur.spAct);
+                int ai = indexOfEntry(cur.entries, ae);
+                if (ai >= 0) {
+                    cur.spAct.setSelection(ai);
+                }
+                if (RuleEngine.Action.T_PLAY.equals(a.type)) {
+                    cur.etVal.setText(a.path);
+                    cur.usage[0] = a.usage > 0 ? a.usage : 1;
+                } else if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
+                    // TTS：值框复用存文本、usage 复用存优先级（v1.47）
+                    cur.etVal.setText(a.path);
+                    cur.usage[0] = (a.usage >= 0 && a.usage <= 3) ? a.usage : 1;
+                } else if (RuleEngine.Action.T_VAR.equals(a.type)) {
+                    // v3.97 变量动作回填：op 转回带符号操作数（+10/-10/10）
+                    cur.etVal.setText(varOperand(a));
+                } else if (!RuleEngine.Action.T_TOGGLE.equals(a.type)
+                        && !RuleEngine.Action.T_STOP.equals(a.type)) {
+                    // v3.96 值引用变量回填 @名
+                    cur.etVal.setText(a.ref != null ? a.ref : String.valueOf(a.value));
+                } else {
+                    // v3.63 toggle / v3.64 stopplay：无参数，值框由 applySlotItem 禁用清空
+                    cur.etVal.setText("");
+                }
+                // 同步刷新该行值输入辅助（hint/输入类型/快选），不等异步回调
+                applySlotItem(cur.entries, Math.max(0, cur.spAct.getSelectedItemPosition()),
+                        cur.etVal, cur.spEnum, cur.label + "写入值", act, 0,
+                        cur.usage, cur.browse, null);
+            }
+            cur = null;
+        }
+        return truncated;
+    }
+
+    /** v3.94 复制动作行：新行按源行状态对位（类别联动 + 目标对位 + 值/延时/通道） */
+    private static void copyActRow(MainActivity act, LinearLayout parent,
+                                   java.util.List<ActRow> rows, ActRow src, int at) {
+        ActRow n = addActRow(act, parent, rows, null, null, src.label, at);
+        if (n == null) {
+            return;
+        }
+        int catPos = src.spCat.getSelectedItemPosition();
+        // v3.95 修复：必须先设类别选择——否则 spCat 初始适配器通知异步触发时读到「（无）」，
+        // 按类别 0 重建条目列表，把刚复制好的目标整个清空（只剩纯文本的值/延时活着）
+        n.spCat.setSelection(catPos);
+        applyActCat(act, catPos, n.lastCat, n.entries, n.spAct);
+        int ai = src.spAct.getSelectedItemPosition();
+        if (ai >= 0) {
+            n.spAct.setSelection(ai);
+        }
+        n.usage[0] = src.usage[0];
+        // 值辅助同步（hint/枚举快选/浏览按钮），再回填文本（与编辑回填路径同序）
+        applySlotItem(n.entries, Math.max(0, ai), n.etVal, n.spEnum,
+                src.label + "写入值", act, 0, n.usage, n.browse, null);
+        n.etVal.setText(src.etVal.getText().toString());
+        n.etDelay.setText(src.etDelay.getText().toString());
+    }
+
+    /** v3.94 新建条件行（属性 + 比较符 + 值/枚举快选），超 8 行拒绝。长按弹同款菜单 */
+    private static CondRow addCondRow(MainActivity act, LinearLayout parent,
+                                      java.util.List<CondRow> rows,
+                                      ArrayList<String> condNames,
+                                      ArrayList<PropCatalog.Entry> condEntries) {
+        if (rows.size() >= MAX_EDIT_CONDS) {
+            toast(act, "最多 " + MAX_EDIT_CONDS + " 条条件（防呆）");
+            return null;
+        }
+        android.content.Context c = act;
+        final CondRow r = new CondRow();
+        String label = "条件" + (rows.size() + 1);
+
+        LinearLayout top = new LinearLayout(c);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        Spinner spCond = new Spinner(c);
+        spCond.setBackgroundResource(R.drawable.shape_input);
+        spCond.setLayoutParams(new LinearLayout.LayoutParams(0, dp(c, 38), 1f));
+        Spinner spOp = new Spinner(c);
+        spOp.setBackgroundResource(R.drawable.shape_input);
+        LinearLayout.LayoutParams lpOp = new LinearLayout.LayoutParams(dp(c, 92), dp(c, 38));
+        lpOp.leftMargin = dp(c, 4);
+        spOp.setLayoutParams(lpOp);
+        // v3.95 行菜单按钮「☰」：单击弹删除/上移/下移/复制
+        android.widget.Button btnRowMenu = new android.widget.Button(c);
+        btnRowMenu.setText("☰");
+        btnRowMenu.setTextSize(14);
+        btnRowMenu.setTextColor(0xFFBBBBBB);
+        btnRowMenu.setBackgroundResource(R.drawable.shape_input);
+        btnRowMenu.setPadding(0, 0, 0, 0);
+        LinearLayout.LayoutParams lpMenu = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 38));
+        lpMenu.leftMargin = dp(c, 4);
+        btnRowMenu.setLayoutParams(lpMenu);
+        top.addView(spCond);
+        top.addView(spOp);
+        top.addView(btnRowMenu);
+        LinearLayout.LayoutParams lpTop = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpTop.bottomMargin = dp(c, 3); // v3.95 行内两排间留缝
+        top.setLayoutParams(lpTop);
+
+        LinearLayout bot = new LinearLayout(c);
+        bot.setOrientation(LinearLayout.HORIZONTAL);
+        bot.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        EditText etVal = new EditText(c);
+        etVal.setTextSize(13);
+        etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+        etVal.setBackgroundResource(R.drawable.shape_input);
+        etVal.setPadding(dp(c, 8), 0, dp(c, 8), 0);
+        etVal.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Spinner spEnum = new Spinner(c);
+        spEnum.setBackgroundResource(R.drawable.shape_input);
+        LinearLayout.LayoutParams lpEnum = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lpEnum.leftMargin = dp(c, 4);
+        spEnum.setLayoutParams(lpEnum);
+        bot.addView(etVal);
+        bot.addView(spEnum);
+
+        r.view = new LinearLayout(c);
+        r.view.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lpRow = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpRow.bottomMargin = dp(c, 10); // v3.95 行间放宽 6→10
+        r.view.setLayoutParams(lpRow);
+        r.view.addView(top);
+        r.view.addView(bot);
+
+        r.spCond = spCond;
+        r.spOp = spOp;
+        r.etVal = etVal;
+        r.spEnum = spEnum;
+        r.condNames = condNames;
+        r.condEntries = condEntries;
+
+        spCond.setAdapter(ad(act, condNames));
+        spOp.setAdapter(ad(act, arr(COND_OP_LABELS)));
+        bindPropValueUi(spCond, condEntries, etVal, spEnum, label + "的值", act,
+                -1, null, null, null);
+
+        btnRowMenu.setOnClickListener(v2 -> condRowMenu(act, parent, rows, r));
+
+        android.view.View.OnLongClickListener menu = v2 -> {
+            condRowMenu(act, parent, rows, r);
+            return true;
+        };
+        top.setOnLongClickListener(menu);
+        bot.setOnLongClickListener(menu);
+
+        parent.addView(r.view);
+        rows.add(r);
+        return r;
+    }
+
+    /** v3.94 条件行长按菜单：删除 / 上移 / 下移 / 复制 */
+    private static void condRowMenu(MainActivity act, LinearLayout parent,
+                                    java.util.List<CondRow> rows, CondRow r) {
+        String[] items = {"🗑 删除此条件", "⬆ 上移", "⬇ 下移", "⧉ 复制此条件"};
+        new AlertDialog.Builder(act)
+                .setTitle("条件")
+                .setItems(items, (d, w) -> {
+                    int i = rows.indexOf(r);
+                    if (i < 0) {
+                        return;
+                    }
+                    if (w == 0) {
+                        parent.removeView(r.view);
+                        rows.remove(i);
+                    } else if (w == 1 && i > 0) {
+                        parent.removeView(r.view);
+                        parent.addView(r.view, i - 1);
+                        rows.remove(i);
+                        rows.add(i - 1, r);
+                    } else if (w == 2 && i < rows.size() - 1) {
+                        parent.removeView(r.view);
+                        parent.addView(r.view, i + 1);
+                        rows.remove(i);
+                        rows.add(i + 1, r);
+                    } else if (w == 3) {
+                        // 复制：直接建新行并回填源行状态
+                        CondRow n = addCondRow(act, parent, rows,
+                                r.condNames, r.condEntries);
+                        if (n == null) {
+                            return;
+                        }
+                        // 条件数据源一致，直接对位
+                        int si = r.spCond.getSelectedItemPosition();
+                        if (si >= 0) {
+                            n.spCond.setSelection(si);
+                        }
+                        n.spOp.setSelection(r.spOp.getSelectedItemPosition());
+                        n.etVal.setText(r.etVal.getText().toString());
+                    }
+                })
+                .show();
+    }
+
     /** 实际执行保存（UI-1 从保存回调抽出，覆盖确认与直接保存共用） */
     private static void doSave(MainActivity act, IVehicleBridge bridge, String ruleJson) {
         EX.execute(() -> {
@@ -735,9 +1285,16 @@ public final class RuleUi {
             try {
                 res = bridge.addRule(ruleJson);
             } catch (Throwable t) {
+                toast(act, "保存失败: " + t.getMessage());
                 toUi(act, "保存失败: " + t.getMessage());
                 return;
             }
+            if (res != null && res.contains("\"error\"")) {
+                toast(act, "保存失败: " + res);
+                toUi(act, "保存失败: " + res);
+                return;
+            }
+            toast(act, "规则已保存（" + res + "）"); // v3.66：保存结果弹窗提示（此前只写日志页，无感知）
             toUi(act, "保存规则 -> " + res);
             refreshList(act, bridge); // 编辑器在列表上层，底层列表原地刷新
         });
@@ -755,20 +1312,24 @@ public final class RuleUi {
                 .show();
     }
 
-    /** 校验输入并拼规则 JSON；校验失败弹 Toast 并返回 null（v1.37：手动触发 + 分类联动 + 播放动作） */
+    /** 校验输入并拼规则 JSON；校验失败弹 Toast 并返回 null（v3.94：动态条件/动作行） */
     private static String buildJson(ArrayList<PropCatalog.Entry> trigEntries,
                                     ArrayList<PropCatalog.Entry> condEntries,
-                                    ArrayList<PropCatalog.Entry>[] slotEntries,
                                     Spinner spTrigCat, int[] lastTrigCat,
                                     android.widget.CheckBox cbPinned,
                                     Spinner spTrig, Spinner spTrigOp,
                                     EditText etTrigVal, EditText etTrigVal2,
-                                    Spinner spCond1, Spinner spCondOp1, EditText etCondVal1,
-                                    Spinner spCond2, Spinner spCondOp2, EditText etCondVal2,
-                                    EditText[] etDelays, Spinner[] spActs, EditText[] etActVals,
+                                    java.util.List<CondRow> condRows,
+                                    java.util.List<ActRow> actRows,
+                                    java.util.List<ActRow> xActRows,
                                     EditText etRetry, EditText etCooldown,
                                     EditText etName, Activity act,
-                                    int[] lastActCat, int[] slotUsage) {
+                                    android.widget.CheckBox cbScene,
+                                    android.widget.CheckBox cbPlayLoop,
+                                    android.widget.CheckBox cbBranch,
+                                    java.util.List<CondRow> bCondRows,
+                                    java.util.List<ActRow> bThenRows,
+                                    java.util.List<ActRow> bElseRows) {
         String name = etName.getText().toString().trim();
         if (TextUtils.isEmpty(name)) {
             toast(act, "规则名不能为空");
@@ -810,100 +1371,66 @@ public final class RuleUi {
             trigPropId = trigEntries.get(ti).propId;
         }
 
-        // 条件：两行，选了属性且填了值才纳入
-        StringBuilder conds = new StringBuilder();
-        int c1 = condIndex(spCond1, condEntries, etCondVal1, "条件1", act);
-        if (c1 < 0) return null;
-        if (c1 > 0) {
-            PropCatalog.Entry ce = condEntries.get(c1);
-            conds.append("{\"label\":\"").append(esc(ce.label))
-                    .append("\",\"prop\":").append(ce.propId)
-                    .append(",\"op\":\"").append(COND_OPS[Math.max(0, spCondOp1.getSelectedItemPosition())])
-                    .append("\",\"value\":").append(Integer.parseInt(etCondVal1.getText().toString().trim()))
-                    .append(",\"value2\":0}");
-        }
-        int c2 = condIndex(spCond2, condEntries, etCondVal2, "条件2", act);
-        if (c2 < 0) return null;
-        if (c2 > 0) {
-            if (conds.length() > 0) conds.append(',');
-            PropCatalog.Entry ce = condEntries.get(c2);
-            conds.append("{\"label\":\"").append(esc(ce.label))
-                    .append("\",\"prop\":").append(ce.propId)
-                    .append(",\"op\":\"").append(COND_OPS[Math.max(0, spCondOp2.getSelectedItemPosition())])
-                    .append("\",\"value\":").append(Integer.parseInt(etCondVal2.getText().toString().trim()))
-                    .append(",\"value2\":0}");
+        // 条件：动态行逐行收集，选了属性且填了值才纳入（v3.98 抽方法，分支条件共用）
+        String condsJson = collectConds(condRows, condEntries, act, "条件");
+        if (condsJson == null) {
+            return null;
         }
 
-        // 动作三槽（P4+P5+P37）：每槽先取延时（>0 输出 delay 动作）；
-        // 类别（无）跳过；播放条目输出 type=play（路径+通道），音频条目走 audio 域，其余写车控属性
-        StringBuilder actions = new StringBuilder();
-        int added = 0;
-        for (int i = 0; i < spActs.length; i++) {
-            Integer delayMs = parseInt(etDelays[i]);
-            if (delayMs != null && delayMs > 0) {
-                int ms = Math.min(delayMs, MAX_DELAY_MS);
-                if (added > 0) actions.append(',');
-                actions.append("{\"type\":\"delay\",\"ms\":").append(ms).append('}');
-                added++;
-            }
-            if (lastActCat[i] == 0) {
-                continue; // （无）槽：类别未选，跳过
-            }
-            int ai = spActs[i].getSelectedItemPosition();
-            if (ai < 0 || ai >= slotEntries[i].size()) {
-                continue;
-            }
-            PropCatalog.Entry ae = slotEntries[i].get(ai);
-            if (ae.name != null && ae.name.startsWith("toggle_")) {
-                // v3.63 开关取反：目标 id 在 audioSet；开/关值引擎侧目标表带出
-                if (added > 0) actions.append(',');
-                actions.append("{\"type\":\"toggle\",\"target\":\"").append(esc(ae.audioSet))
-                        .append("\",\"ms\":1000}");
-                added++;
-            } else if (ae.isTts()) {
-                // v1.47 TTS：etVal 存的是播报文本，优先级在 slotUsage[i]
-                String text = etActVals[i].getText().toString().trim();
-                if (text.isEmpty()) {
-                    toast(act, "动作" + (i + 1) + "已选TTS语音播报，需要填写播报文本");
-                    return null;
-                }
-                if (added > 0) actions.append(',');
-                int prio = Math.max(0, Math.min(3, slotUsage[i]));
-                actions.append("{\"type\":\"speak\",\"text\":\"").append(esc(text))
-                        .append("\",\"prio\":").append(prio).append('}');
-                added++;
-            } else if (ae.isPlay()) {
-                // 播放：etVal 存的是文件路径，通道在 slotUsage[i]
-                String path = etActVals[i].getText().toString().trim();
-                if (path.isEmpty()) {
-                    toast(act, "动作" + (i + 1) + "已选本地播放音频，需要填写文件完整路径");
-                    return null;
-                }
-                if (added > 0) actions.append(',');
-                actions.append("{\"type\":\"play\",\"path\":\"").append(esc(path))
-                        .append("\",\"usage\":").append(slotUsage[i]).append('}');
-                added++;
-            } else {
-                Integer val = parseInt(etActVals[i]);
-                if (val == null) {
-                    toast(act, "动作" + (i + 1) + "已选条目，写入值必须是整数");
-                    return null;
-                }
-                if (added > 0) actions.append(',');
-                if (ae.isAudio()) {
-                    actions.append("{\"type\":\"audio\",\"method\":\"").append(esc(ae.audioSet))
-                            .append("\",\"value\":").append(val).append('}');
-                } else {
-                    actions.append("{\"type\":\"vehicle\",\"prop\":").append(ae.propId)
-                            .append(",\"area\":").append(ae.areaId)
-                            .append(",\"value\":").append(val).append('}');
-                }
-                added++;
-            }
+        // 动作序列（P4+P5+P37，v3.94 行数不限）：每行先取延时（>0 输出 delay 动作）；
+        // 类别（无）跳过写入动作（仅延时行合法）；播放条目输出 type=play，音频走 audio 域。
+        // v3.98 抽方法（退出/分支动作共用）；勾选分支判断时主干允许空（动作全在分支里）
+        int[] mainAdded = {0};
+        String actionsJson = collectActs(actRows, cbPlayLoop.isChecked(), act, mainAdded);
+        if (actionsJson == null) {
+            return null;
         }
-        if (added == 0) {
+
+        // v3.98 分支判断收集（勾选才生效；THEN 至少一动作，ELSE 可空=不满足就不执行）
+        String branchJson = "";
+        if (cbBranch.isChecked()) {
+            String bCondsJson = collectConds(bCondRows, condEntries, act, "分支条件");
+            if (bCondsJson == null) {
+                return null;
+            }
+            if (bCondsJson.isEmpty()) {
+                toast(act, "分支判断需要至少一个条件（属性 + 比较值填好）");
+                return null;
+            }
+            int[] thenAdded = {0};
+            String thenJson = collectActs(bThenRows, cbPlayLoop.isChecked(), act, thenAdded);
+            if (thenJson == null) {
+                return null;
+            }
+            if (thenAdded[0] == 0) {
+                toast(act, "「那么」分支需要至少一个动作，或取消勾选分支判断");
+                return null;
+            }
+            String elseJson = collectActs(bElseRows, cbPlayLoop.isChecked(), act, new int[1]);
+            if (elseJson == null) {
+                return null;
+            }
+            branchJson = ",\"branch\":{\"conds\":[" + bCondsJson + "],\"then\":["
+                    + thenJson + "],\"else\":[" + elseJson + "]}";
+        }
+        if (mainAdded[0] == 0 && branchJson.isEmpty()) {
             toast(act, "至少需要配置一个动作（延时、写入、播放或播报）");
             return null;
+        }
+
+        // v3.64 场景规则退出动作（勾选场景规则才收集；引擎按 exitActions 判定场景规则）
+        boolean scene = cbScene.isChecked();
+        String exitActionsJson = "";
+        if (scene) {
+            int[] xAdded = {0};
+            exitActionsJson = collectActs(xActRows, cbPlayLoop.isChecked(), act, xAdded);
+            if (exitActionsJson == null) {
+                return null;
+            }
+            if (xAdded[0] == 0) {
+                toast(act, "场景规则需要至少配置一个退出动作（如「停止播放」），或取消勾选场景规则");
+                return null;
+            }
         }
         Integer retry = parseInt(etRetry);
         int retryN = retry == null ? 0 : Math.max(0, Math.min(5, retry));
@@ -918,8 +1445,193 @@ public final class RuleUi {
                 + ",\"trigVal\":" + trigVal + ",\"trigVal2\":" + trigVal2
                 + ",\"retry\":" + retryN
                 + ",\"cooldown\":" + cooldownN
-                + ",\"conds\":[" + conds + "]"
-                + ",\"actions\":[" + actions + "]}";
+                + ",\"conds\":[" + condsJson + "]"
+                + ",\"actions\":[" + actionsJson + "]"
+                + (scene ? ",\"exitActions\":[" + exitActionsJson + "]" : "")
+                + branchJson
+                + "}";
+    }
+
+    /** v3.98 条件行收集（规则级/分支共用）：选了属性且填了值才纳入。错误 null（已 toast），空串=无条件 */
+    private static String collectConds(java.util.List<CondRow> rows,
+                                       ArrayList<PropCatalog.Entry> condEntries,
+                                       Activity act, String prefix) {
+        StringBuilder conds = new StringBuilder();
+        for (int i = 0; i < rows.size(); i++) {
+            CondRow cr = rows.get(i);
+            int ci = condIndex(cr.spCond, condEntries, cr.etVal, prefix + (i + 1), act);
+            if (ci < 0) {
+                return null;
+            }
+            if (ci > 0) {
+                if (conds.length() > 0) {
+                    conds.append(',');
+                }
+                PropCatalog.Entry ce = condEntries.get(ci);
+                String cv = cr.etVal.getText().toString().trim();
+                // v3.99 变量条目作为判断主体（lv=变量名，prop 忽略）；属性条目 prop 照旧
+                boolean varLhs = ce.name != null && ce.name.startsWith("var_")
+                        && ce.audioSet != null;
+                conds.append("{\"label\":\"").append(esc(varLhs ? "变量:" + ce.audioSet : ce.label))
+                        .append("\",\"prop\":").append(ce.propId)
+                        .append(",\"op\":\"").append(COND_OPS[Math.max(0, cr.spOp.getSelectedItemPosition())])
+                        .append("\",\"value\":0,\"value2\":0");
+                if (cv.startsWith("@")) {
+                    // v3.96 值引用变量：比较「左值 与 变量当前值」
+                    conds.append(",\"ref\":\"").append(esc(cv)).append("\"}");
+                } else {
+                    conds.append(",\"value\":").append(Integer.parseInt(cv));
+                }
+                if (varLhs) { // v3.99 左值变量（判断变量本身）
+                    conds.append(",\"lv\":\"").append(esc(ce.audioSet)).append('"');
+                }
+                conds.append('}');
+            }
+        }
+        return conds.toString();
+    }
+
+    /** v3.98 动作行收集（主干/退出/分支共用）：每行先延时后写动作。错误 null（已 toast），addedOut[0]=动作数 */
+    private static String collectActs(java.util.List<ActRow> rows, boolean loopChecked,
+                                      Activity act, int[] addedOut) {
+        StringBuilder actions = new StringBuilder();
+        for (int i = 0; i < rows.size(); i++) {
+            ActRow r = rows.get(i);
+            Integer delayMs = parseInt(r.etDelay);
+            if (delayMs != null && delayMs > 0) {
+                int ms = Math.min(delayMs, MAX_DELAY_MS);
+                if (addedOut[0] > 0) actions.append(',');
+                actions.append("{\"type\":\"delay\",\"ms\":").append(ms).append('}');
+                addedOut[0]++;
+            }
+            String s = buildSlotAction(r.label, r.lastCat, r.spAct, r.entriesArr,
+                    r.etVal, r.usage, loopChecked, act);
+            if (s == null) {
+                return null;
+            }
+            if (!s.isEmpty()) {
+                if (addedOut[0] > 0) actions.append(',');
+                actions.append(s);
+                addedOut[0]++;
+            }
+        }
+        return actions.toString();
+    }
+
+    /**
+     * v3.64 单行动作收集（进入/退出行共用）：空行返回 ""，配置错误返回 null（已 toast）。
+     * v3.94：参数改单行状态（length-1 数组）。loopChecked：播放动作是否带循环标志。
+     */
+    private static String buildSlotAction(String tag, int[] lastActCat, Spinner spAct,
+                                          ArrayList<PropCatalog.Entry>[] slotEntries,
+                                          EditText etVal, int[] slotUsage,
+                                          boolean loopChecked, Activity act) {
+        if (lastActCat[0] == 0) {
+            return ""; // （无）行：类别未选，跳过
+        }
+        int ai = spAct.getSelectedItemPosition();
+        if (ai < 0 || ai >= slotEntries[0].size()) {
+            return "";
+        }
+        PropCatalog.Entry ae = slotEntries[0].get(ai);
+        if (ae.name != null && ae.name.startsWith("toggle_")) {
+            // v3.63 开关取反：目标 id 在 audioSet；开/关值引擎侧目标表带出
+            return "{\"type\":\"toggle\",\"target\":\"" + esc(ae.audioSet)
+                    + "\",\"ms\":1000}";
+        }
+        if (ae.name != null && ae.name.startsWith("stopplay_")) {
+            // v3.64 停止播放：无参数
+            return "{\"type\":\"stopplay\"}";
+        }
+        if (ae.isMediaCtrl()) {
+            // v3.68 媒体控制：method 存在条目 audioSet（next/prev/playpause），无参数
+            return "{\"type\":\"media\",\"method\":\"" + esc(ae.audioSet) + "\"}";
+        }
+        if (ae.isApp()) {
+            // v3.106/v3.109 打开/关闭应用：method=包名（audioSet 携带，name 前缀区分）
+            if (ae.audioSet == null) {
+                toast(act, "没有可选应用");
+                return null;
+            }
+            String type = ae.name != null && ae.name.startsWith("kill_")
+                    ? "killapp" : "app";
+            return "{\"type\":\"" + type + "\",\"method\":\"" + esc(ae.audioSet) + "\"}";
+        }
+        if (ae.isTts()) {
+            // v1.47 TTS：etVal 存的是播报文本，优先级在 slotUsage[0]
+            String text = etVal.getText().toString().trim();
+            if (text.isEmpty()) {
+                toast(act, tag + "已选TTS语音播报，需要填写播报文本");
+                return null;
+            }
+            int prio = Math.max(0, Math.min(3, slotUsage[0]));
+            return "{\"type\":\"speak\",\"text\":\"" + esc(text)
+                    + "\",\"prio\":" + prio + "}";
+        }
+        if (ae.isPlay()) {
+            // 播放：etVal 存的是文件路径，通道在 slotUsage[0]
+            String path = etVal.getText().toString().trim();
+            if (path.isEmpty()) {
+                toast(act, tag + "已选本地播放音频，需要填写文件完整路径");
+                return null;
+            }
+            return "{\"type\":\"play\",\"path\":\"" + esc(path)
+                    + "\",\"usage\":" + slotUsage[0]
+                    + (loopChecked ? ",\"loop\":1" : "") + "}";
+        }
+        if (ae.name != null && ae.name.startsWith("var_")) {
+            // v3.96 变量动作：audioSet=变量名；操作数符号决定 op（10=设为 +10=加 -10=减）
+            if (ae.audioSet == null) {
+                toast(act, "没有可用变量：请先到 工作流页→导出/导入→变量管理 新建");
+                return null;
+            }
+            String raw = etVal.getText().toString().trim();
+            if (raw.isEmpty()) {
+                toast(act, tag + "已选变量动作，需要填写操作数（10=设为 +10=加 -10=减）");
+                return null;
+            }
+            String op = "set";
+            String num = raw;
+            if (raw.startsWith("+")) {
+                op = "add";
+                num = raw.substring(1);
+            } else if (raw.startsWith("-")) {
+                op = "sub";
+                num = raw.substring(1);
+            }
+            int v;
+            try {
+                v = Integer.parseInt(num);
+            } catch (Throwable t) {
+                toast(act, tag + "变量操作数必须是整数");
+                return null;
+            }
+            return "{\"type\":\"var\",\"name\":\"" + esc(ae.audioSet)
+                    + "\",\"op\":\"" + op + "\",\"value\":" + v + "}";
+        }
+        // v3.96 值引用变量：@变量名 → 写入时取该变量当前值（车控/音频写入动作）
+        String rawVal = etVal.getText().toString().trim();
+        if (rawVal.startsWith("@") && rawVal.length() > 1) {
+            if (ae.isAudio()) {
+                return "{\"type\":\"audio\",\"method\":\"" + esc(ae.audioSet)
+                        + "\",\"value\":0,\"ref\":\"" + esc(rawVal) + "\"}";
+            }
+            return "{\"type\":\"vehicle\",\"prop\":" + ae.propId
+                    + ",\"area\":" + ae.areaId
+                    + ",\"value\":0,\"ref\":\"" + esc(rawVal) + "\"}";
+        }
+        Integer val = parseInt(etVal);
+        if (val == null) {
+            toast(act, tag + "已选条目，写入值必须是整数");
+            return null;
+        }
+        if (ae.isAudio()) {
+            return "{\"type\":\"audio\",\"method\":\"" + esc(ae.audioSet)
+                    + "\",\"value\":" + val + "}";
+        }
+        return "{\"type\":\"vehicle\",\"prop\":" + ae.propId
+                + ",\"area\":" + ae.areaId
+                + ",\"value\":" + val + "}";
     }
 
     /**
@@ -957,37 +1669,71 @@ public final class RuleUi {
     }
 
     /**
-     * v1.37 动作槽类别切换（状态驱动 + 幂等）：重建该槽条目列表。
-     * @param pos 0=（无）1=车辆控制 2=能量状态 3=音频 4=媒体 5=开关取反；lastActCat[slot] 初始须为 -1
+     * v1.37 动作行类别切换（状态驱动 + 幂等）：重建该行条目列表。
+     * v3.94 改单行版本（length-1 数组，动作行/退出行共用）。
+     * @param pos 0=（无）1=车辆控制 2=能量状态 3=音频 4=媒体 5=开关取反；lastCat[0] 初始须为 -1
      */
-    private static void applyActCat(Activity act, int slot, int pos, int[] lastActCat,
-                                    ArrayList<PropCatalog.Entry>[] slotEntries, Spinner[] spActs) {
+    private static void applyActCat(Activity act, int pos, int[] lastCat,
+                                    ArrayList<PropCatalog.Entry> entries, Spinner spAct) {
         if (pos < 0) pos = 0;
-        if (pos == lastActCat[slot]) {
+        if (pos == lastCat[0]) {
             return; // 防抖
         }
-        lastActCat[slot] = pos;
+        lastCat[0] = pos;
         ArrayList<String> names = new ArrayList<>();
-        slotEntries[slot].clear();
+        entries.clear();
         if (pos == 0) {
             names.add("（无）");
         } else if (pos == 5) { // v3.63 开关取反目标（合成条目，audioSet 携带目标 id）
             for (PropCatalog.Entry e : toggleEntries()) {
-                slotEntries[slot].add(e);
+                entries.add(e);
                 names.add(e.label);
             }
+        } else if (pos == 6) { // v3.96 全局变量（合成条目，audioSet 携带变量名）
+            for (String vn : VAR_CACHE) {
+                entries.add(varEntry(vn));
+                names.add("变量:" + vn);
+            }
+            if (VAR_CACHE.isEmpty()) {
+                entries.add(varEntry(null));
+                names.add("（无变量，请到 工作流页→导出/导入→变量管理 新建）");
+            }
+            // 缓存可能过期：后台刷新（3s 防抖），拉完该行仍在变量类别则重建
+            if (System.currentTimeMillis() - varFetchAt > 3000) {
+                final int[] flc = lastCat;
+                final ArrayList<PropCatalog.Entry> fe = entries;
+                final Spinner fsp = spAct;
+                refreshVarCacheAsync(act, () -> {
+                    if (flc[0] == 6) {
+                        flc[0] = -1; // 强制重建
+                        applyActCat(act, 6, flc, fe, fsp);
+                    }
+                });
+            }
+        } else if (pos == 7) { // v3.106 打开应用（伪条目 DOMAIN_APP，audioSet=包名）
+            fillAppEntries(act, entries, names, false);
+        } else if (pos == 8) { // v3.109 关闭应用（同款应用枚举，kill_ 前缀条目）
+            fillAppEntries(act, entries, names, true);
         } else {
             String want = pos == 1 ? PropCatalog.G_VEH
                     : pos == 2 ? PropCatalog.G_ENERGY
                     : pos == 3 ? PropCatalog.G_AUDIO : PropCatalog.G_MEDIA;
             for (PropCatalog.Entry e : PropCatalog.all()) {
                 if (want.equals(PropCatalog.groupOf(e))) {
-                    slotEntries[slot].add(e);
-                    names.add(e.label + (e.isAudio() || e.isPlay() ? "" : " [" + e.hex() + "]"));
+                    entries.add(e);
+                    // 伪条目（propId=0：播放/媒体控制/合成）不带 hex 后缀
+                    names.add(e.label + (e.propId == 0 ? "" : " [" + e.hex() + "]"));
                 }
             }
+            if (PropCatalog.G_MEDIA.equals(want)) {
+                // v3.64：合成「停止播放」条目（name=stopplay_ 前缀标识；保存输出 type=stopplay）
+                PropCatalog.Entry sp = new PropCatalog.Entry("[媒]停止播放", "stopplay_",
+                        0L, 0, false, null, PropCatalog.DOMAIN_PLAY, null, null);
+                entries.add(sp);
+                names.add(sp.label);
+            }
         }
-        spActs[slot].setAdapter(ad(act, names));
+        spAct.setAdapter(ad(act, names));
     }
 
     /** v3.63 开关取反目标 -> 合成条目列表（name=toggle_ 前缀标识；audioSet=目标 id） */
@@ -998,6 +1744,138 @@ public final class RuleUi {
                     PropCatalog.DOMAIN_VEHICLE, t.id, null));
         }
         return l;
+    }
+
+    /** v3.106 打开应用合成条目（name=app_ 前缀标识；audioSet=包名；pkg=null 为空占位） */
+    private static PropCatalog.Entry appEntry(String label, String pkg) {
+        return new PropCatalog.Entry(
+                pkg == null ? "（无可启动应用）" : "应用:" + label,
+                pkg == null ? "app_" : "app_" + pkg,
+                0, 0, false, null, PropCatalog.DOMAIN_APP, pkg, null);
+    }
+
+    /** v3.109 应用枚举共用（打开/关闭两类别同列表，kill=true 产 kill_ 前缀条目） */
+    private static void fillAppEntries(Activity act,
+                                       ArrayList<PropCatalog.Entry> entries,
+                                       ArrayList<String> names, boolean kill) {
+        try {
+            android.content.pm.PackageManager pm = act.getPackageManager();
+            android.content.Intent li = new android.content.Intent(
+                    android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> rl =
+                    pm.queryIntentActivities(li, 0);
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (android.content.pm.ResolveInfo ri : rl) {
+                String pkg = ri.activityInfo.packageName;
+                if (pkg == null || !seen.add(pkg)) {
+                    continue; // 同包多入口去重
+                }
+                String label = String.valueOf(ri.loadLabel(pm));
+                entries.add(kill ? killEntry(label, pkg) : appEntry(label, pkg));
+                names.add((kill ? "关闭应用:" : "应用:") + label);
+            }
+        } catch (Throwable t) {
+            // 枚举失败留空，下方空占位兜底
+        }
+        if (entries.isEmpty()) {
+            PropCatalog.Entry e = kill ? killEntry(null, null) : appEntry(null, null);
+            entries.add(e);
+            names.add(kill ? "（无应用）" : "（无可启动应用）");
+        }
+    }
+
+    /** v3.109 关闭应用合成条目（name=kill_ 前缀标识；audioSet=包名；pkg=null 为空占位） */
+    private static PropCatalog.Entry killEntry(String label, String pkg) {
+        return new PropCatalog.Entry(
+                pkg == null ? "（无应用）" : "关闭应用:" + label,
+                pkg == null ? "kill_" : "kill_" + pkg,
+                0, 0, false, null, PropCatalog.DOMAIN_APP, pkg, null);
+    }
+
+    /**
+     * v3.64 动作 -> (合成/真实条目, 类别位) 分类（进入/退出槽回填共用）。
+     * catPosOut[0] 带回类别 Spinner 位；返回 null = 无法对位（槽留空）。
+     */
+    private static PropCatalog.Entry classifyAction(RuleEngine.Action a,
+                                                    PropCatalog.Entry[] all, int[] catPosOut) {
+        if (RuleEngine.Action.T_TOGGLE.equals(a.type)) {
+            catPosOut[0] = 5; // 开关取反
+            for (PropCatalog.Entry e : toggleEntries()) {
+                if (a.method != null && e.audioSet != null && e.audioSet.equals(a.method)) {
+                    return e;
+                }
+            }
+            return null;
+        }
+        if (RuleEngine.Action.T_STOP.equals(a.type)) {
+            catPosOut[0] = 4; // 媒体（合成「停止播放」条目，applyActCat 建列表时追加）
+            return new PropCatalog.Entry("[媒]停止播放", "stopplay_",
+                    0L, 0, false, null, PropCatalog.DOMAIN_PLAY, null, null);
+        }
+        if (RuleEngine.Action.T_VAR.equals(a.type)) { // v3.96 变量动作
+            catPosOut[0] = 6;
+            return varEntry(a.name);
+        }
+        if (RuleEngine.Action.T_APP.equals(a.type)) { // v3.106 打开应用
+            catPosOut[0] = 7;
+            return appEntry(a.method, a.method);
+        }
+        if (RuleEngine.Action.T_KILL.equals(a.type)) { // v3.109 关闭应用
+            catPosOut[0] = 8;
+            return killEntry(a.method, a.method);
+        }
+        if (RuleEngine.Action.T_MEDIA.equals(a.type)) {
+            // v3.68 媒体控制：按 method 对位 ALL 里的 media 条目（audioSet=method）
+            catPosOut[0] = 4; // 媒体
+            for (PropCatalog.Entry e : all) {
+                if (e.isMediaCtrl() && a.method != null && a.method.equals(e.audioSet)) {
+                    return e;
+                }
+            }
+            return null;
+        }
+        if (RuleEngine.Action.T_PLAY.equals(a.type)) {
+            catPosOut[0] = 4; // 媒体
+            return findPlayEntry();
+        }
+        if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
+            catPosOut[0] = 4; // 媒体（v1.47 TTS 条目同属媒体类别）
+            return findTtsEntry();
+        }
+        if (RuleEngine.Action.T_AUDIO.equals(a.type)) {
+            catPosOut[0] = 3; // 音频
+            for (PropCatalog.Entry e : all) {
+                if (e.isAudio() && a.method != null && a.method.equals(e.audioSet)) {
+                    return e;
+                }
+            }
+            return null;
+        }
+        PropCatalog.Entry ae = findEntryByVehicle(all, a.propId, a.area);
+        catPosOut[0] = (ae != null && PropCatalog.G_ENERGY.equals(PropCatalog.groupOf(ae)))
+                ? 2 : 1;
+        return ae;
+    }
+
+    /**
+     * v3.64 条目对位：Entry 未重写 equals（ArrayList.indexOf 是身份比较），
+     * 合成条目（toggle_/stopplay_）每次新建对象，必须按 name/prop/area/audioSet 值匹配。
+     */
+    private static int indexOfEntry(ArrayList<PropCatalog.Entry> list, PropCatalog.Entry target) {
+        for (int i = 0; i < list.size(); i++) {
+            PropCatalog.Entry e = list.get(i);
+            if (e.name == null || target.name == null) {
+                continue;
+            }
+            if (e.name.equals(target.name) && e.propId == target.propId
+                    && e.areaId == target.areaId
+                    && (target.audioSet == null ? e.audioSet == null
+                    : target.audioSet.equals(e.audioSet))) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -1016,6 +1894,53 @@ public final class RuleUi {
             etVal.setText("");
             etVal.setEnabled(false);
             etVal.setHint("按一下开、再按一下关（开/关值自动）");
+            fillEnumSpinner(spEnum, null, etVal, act);
+            return;
+        }
+        if (e != null && e.name != null && e.name.startsWith("stopplay_")) {
+            // v3.64 停止播放条目：无参数，值框禁用
+            etVal.setText("");
+            etVal.setEnabled(false);
+            etVal.setHint("停止循环/单次播放（无参数）");
+            fillEnumSpinner(spEnum, null, etVal, act);
+            return;
+        }
+        if (e != null && e.name != null && e.name.startsWith("var_")) {
+            if (slot < 0) {
+                // v3.99 条件行变量条目（判断变量本身）：值框 = 比较右值（整数 或 @另一变量）
+                etVal.setEnabled(true);
+                etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                        | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                etVal.setHint("比较值（整数；填 @变量名=变量与变量比较）");
+            } else if (e.audioSet == null) {
+                // v3.96 变量条目（动作行）：值框 = 操作数
+                etVal.setText("");
+                etVal.setEnabled(false);
+                etVal.setHint("先到 工作流页→导出/导入→变量管理 新建变量");
+            } else {
+                etVal.setEnabled(true);
+                etVal.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                        | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                etVal.setHint("操作数：10=设为，+10=加10，-10=减10");
+            }
+            fillEnumSpinner(spEnum, null, etVal, act);
+            return;
+        }
+        if (e != null && e.isMediaCtrl()) {
+            // v3.68 媒体控制条目：无参数，值框禁用
+            etVal.setText("");
+            etVal.setEnabled(false);
+            etVal.setHint("注入标准媒体键，无需填值");
+            fillEnumSpinner(spEnum, null, etVal, act);
+            return;
+        }
+        if (e != null && e.isApp()) {
+            // v3.106/v3.109 打开/关闭应用条目：包名在 audioSet，无参数，值框禁用
+            boolean kill = e.name != null && e.name.startsWith("kill_");
+            etVal.setText("");
+            etVal.setEnabled(false);
+            etVal.setHint(kill ? "am force-stop 杀掉该应用，无需填值"
+                    : "monkey 直启该应用，无需填值");
             fillEnumSpinner(spEnum, null, etVal, act);
             return;
         }
@@ -1236,9 +2161,18 @@ public final class RuleUi {
         if (idx <= 0) {
             return 0; // 无条件
         }
+        String t = etVal.getText().toString().trim();
+        if (t.startsWith("@")) {
+            // v3.96 值引用变量：@变量名 → 条件比较「属性值 与 变量当前值」，跳过整数校验
+            if (t.length() < 2) {
+                toast(act, which + "变量引用为空（如 @车速阈值）");
+                return -1;
+            }
+            return idx;
+        }
         Integer val = parseInt(etVal);
         if (val == null) {
-            toast(act, which + "已选属性，值必须是整数");
+            toast(act, which + "已选属性，值必须是整数（或填 @变量名 引用）");
             return -1;
         }
         return idx;
@@ -1259,12 +2193,36 @@ public final class RuleUi {
                     .append(RuleEngine.opSym(r.trigOp, r.trigValue, r.trigValue2));
         }
         for (RuleEngine.Cond c : r.conds) {
-            sb.append(" 且 ").append(c.label).append(RuleEngine.opSym(c.op, c.value, c.value2));
+            if (c.lv != null) {
+                // v3.99 左值变量：判断变量本身
+                sb.append(" 且 变量").append(c.lv).append(RuleEngine.opSym(c.op, c.value, c.value2));
+            } else if (c.ref != null) {
+                // v3.96 值引用变量：副行显示 @名
+                sb.append(" 且 ").append(c.label).append("（与变量 ")
+                        .append(c.ref.substring(1)).append(" 比较）");
+            } else {
+                sb.append(" 且 ").append(c.label)
+                        .append(RuleEngine.opSym(c.op, c.value, c.value2));
+            }
         }
         sb.append(" → ");
-        for (int i = 0; i < r.actions.length; i++) {
-            if (i > 0) sb.append(" → ");
-            sb.append(actionDesc(r.actions[i]));
+        if (r.bConds != null) { // v3.98 分支规则摘要：IF 条件 ？then动作 ｜ 否则 else动作
+            sb.append("IF ");
+            for (int i = 0; i < r.bConds.length; i++) {
+                if (i > 0) {
+                    sb.append(" 且 ");
+                }
+                RuleEngine.Cond c = r.bConds[i];
+                sb.append(c.lv != null ? "变量" + c.lv + RuleEngine.opSym(c.op, c.value, c.value2)
+                        : c.ref != null ? c.label + "（与变量" + c.ref.substring(1) + "比较）"
+                        : c.label + RuleEngine.opSym(c.op, c.value, c.value2));
+            }
+            sb.append(" ？ ").append(r.bThen.length > 0 ? actionsDesc(r.bThen) : "（无动作）");
+            if (r.bElse.length > 0) {
+                sb.append(" ｜ 否则 ").append(actionsDesc(r.bElse));
+            }
+        } else {
+            sb.append(actionsDesc(r.actions));
         }
         if (r.retry > 0) {
             sb.append("（重试×").append(r.retry).append("）");
@@ -1280,6 +2238,18 @@ public final class RuleUi {
         return (ms % 1000 == 0) ? (ms / 1000) + "s" : ms + "ms";
     }
 
+    /** v3.98 动作数组短描述（规则摘要共用）：步与步之间用 → 连接 */
+    private static String actionsDesc(RuleEngine.Action[] list) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.length; i++) {
+            if (i > 0) {
+                sb.append(" → ");
+            }
+            sb.append(actionDesc(list[i]));
+        }
+        return sb.toString();
+    }
+
     /** 单个动作短描述：label=值（车控）/ label=值（音频反查）/ 等Nms（延时）/ 播放路径(通道) */
     private static String actionDesc(RuleEngine.Action a) {
         if (RuleEngine.Action.T_DELAY.equals(a.type)) {
@@ -1288,6 +2258,19 @@ public final class RuleUi {
         if (RuleEngine.Action.T_TOGGLE.equals(a.type)) { // v3.63 开关取反
             RuleEngine.ToggleTarget t = RuleEngine.findToggle(a.method);
             return t == null ? "取反:?" : "取反:「" + t.label + "」";
+        }
+        if (RuleEngine.Action.T_STOP.equals(a.type)) { // v3.64 停止播放
+            return "停止播放";
+        }
+        if (RuleEngine.Action.T_MEDIA.equals(a.type)) { // v3.68 媒体控制
+            return "next".equals(a.method) ? "媒体:下一曲"
+                    : "prev".equals(a.method) ? "媒体:上一曲" : "媒体:播放/暂停";
+        }
+        if (RuleEngine.Action.T_APP.equals(a.type)) { // v3.106 打开应用
+            return "打开应用:" + (a.method == null ? "?" : a.method);
+        }
+        if (RuleEngine.Action.T_KILL.equals(a.type)) { // v3.109 关闭应用
+            return "关闭应用:" + (a.method == null ? "?" : a.method);
         }
         if (RuleEngine.Action.T_SPEAK.equals(a.type)) {
             String t = a.path == null ? "?" : a.path;
@@ -1303,17 +2286,47 @@ public final class RuleUi {
                 p = p.substring(slash + 1);
             }
             return "播放 " + p
-                    + (a.usage == 5 ? "(提示)" : "(媒体)");
+                    + (a.usage == 5 ? "(提示)" : "(媒体)")
+                    + (a.ms == 1 ? " ∞" : "");
         }
         if (RuleEngine.Action.T_AUDIO.equals(a.type)) {
             for (PropCatalog.Entry e : PropCatalog.all()) {
                 if (e.isAudio() && a.method != null && a.method.equals(e.audioSet)) {
-                    return e.label + "=" + a.value;
+                    return e.label + "=" + (a.ref != null ? "@" + a.ref : a.value);
                 }
             }
-            return (a.method == null ? "?" : a.method) + "=" + a.value;
+            return (a.method == null ? "?" : a.method) + "="
+                    + (a.ref != null ? "@" + a.ref : a.value);
         }
-        return labelOf(a.propId) + "=" + a.value;
+        if (RuleEngine.Action.T_VAR.equals(a.type)) { // v3.96 全局变量
+            return "变量:" + a.name
+                    + ("add".equals(a.method) ? " +" + a.value
+                    : "sub".equals(a.method) ? " -" + a.value
+                    : " =" + a.value);
+        }
+        return labelOf(a.propId) + "=" + (a.ref != null ? "@" + a.ref : a.value);
+    }
+
+    /** v3.99 条件回填对位：lv 变量条件找 var_ 条目（变量列表未拉到时直接补条目进数据源与缓存），否则按 propId */
+    private static int condBackfillIndex(ArrayList<String> condNames,
+                                         ArrayList<PropCatalog.Entry> condEntries,
+                                         RuleEngine.Cond c) {
+        if (c.lv == null) {
+            return findEntryIndex(condEntries, c.prop);
+        }
+        for (int k = 0; k < condEntries.size(); k++) {
+            PropCatalog.Entry e = condEntries.get(k);
+            if (e != null && e.name != null && e.name.equals("var_" + c.lv)) {
+                return k;
+            }
+        }
+        if (!VAR_CACHE.contains(c.lv)) {
+            VAR_CACHE.add(c.lv);
+            Collections.sort(VAR_CACHE);
+        }
+        condNames.add("变量:" + c.lv);
+        condEntries.add(varEntry(c.lv));
+        return condEntries.size() - 1;
     }
 
     /** propId -> 注册表显示名（找不到回退 hex） */
@@ -1403,7 +2416,18 @@ public final class RuleUi {
     }
 
     private static void toast(Activity act, String msg) {
-        android.widget.Toast.makeText(act, msg, android.widget.Toast.LENGTH_SHORT).show();
+        // v3.66：允许后台线程调用（保存结果提示在 rule-ui 线程产生），内部切主线程
+        Runnable r = () -> {
+            if (act.isFinishing() || act.isDestroyed()) {
+                return;
+            }
+            android.widget.Toast.makeText(act, msg, android.widget.Toast.LENGTH_SHORT).show();
+        };
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            r.run();
+        } else {
+            act.runOnUiThread(r);
+        }
     }
 
     private static void toUi(MainActivity act, String msg) {

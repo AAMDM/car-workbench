@@ -36,17 +36,7 @@ public final class TermPage {
             runTermCmd(act);
             return true;
         });
-        addQuickBtn(act, "getprop", "getprop");
-        addQuickBtn(act, "版本", "getprop ro.build.version.release");
-        addQuickBtn(act, "内存", "cat /proc/meminfo | head -3");
-        addQuickBtn(act, "传感器", "dumpsys sensorservice | head -40");
-        addQuickBtn(act, "相机", "dumpsys media.camera | head -40");
-        addQuickBtn(act, "本进程", "ps -A | grep vehicle");
-        addQuickBtn(act, "Sentry目录", "ls -la $(dumpsys storage | grep -o '/storage/usb[0-9]*' | head -1)/Sentry 2>/dev/null | head");
         addQuickBtn(act, "杀后台", "am kill-all"); // v2.87
-        // v3.43：双通知排查——列出本包全部通知的 key（user/uid/tag/id），定位第二条真身
-        addQuickBtn(act, "通知诊断",
-                "dumpsys notification | grep -B3 -A8 vehiclespeed | head -120");
         // v3.39：一键权限——电池优化白名单/后台运行/悬浮窗/存储/相机（引擎执行，
         // 结果逐条落在下方输出区；特殊权限须走 appops，pm grant 只授运行时权限）
         String pkg = act.getPackageName();
@@ -60,6 +50,19 @@ public final class TermPage {
                 + "; cmd appops set $pkg MANAGE_EXTERNAL_STORAGE allow"
                 + "; pm grant $pkg android.permission.CAMERA"
                 + "; echo '== 完成：逐条检查上方输出，无 Error 即生效 =='");
+        // v3.108 终端快捷三键：开机自启 开/关 + U盘探测。
+        // 注意：pm enable/disable 改组件状态时 PMS 会杀掉本包进程让状态生效
+        // （同 pm install 杀 App 机制）——点了「自启 开/关」App 会闪退重启，
+        // 引擎不受影响，属预期现象，输出区来不及显示结果属正常。
+        addQuickBtn(act, "开机自启开",
+                "pm enable " + pkg + "/" + pkg + ".BootReceiver");
+        addQuickBtn(act, "开机自启关",
+                "pm disable " + pkg + "/" + pkg + ".BootReceiver");
+        // U盘/SD 卡探测：一级挂载点 + 容量表（df 对 /storage/* 逐个探，
+        // 不挂载的项 df 自动报错跳过，2>/dev/null 静音）
+        addQuickBtn(act, "找U盘",
+                "echo '== /storage 挂载点 =='; ls -l /storage/; "
+                + "echo; echo '== U盘/SD 卡容量 =='; df -h /storage/* 2>/dev/null");
     }
 
     static void addQuickBtn(MainActivity act, String label, String cmd) {
