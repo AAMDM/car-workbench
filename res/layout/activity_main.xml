@@ -317,6 +317,19 @@
                 android:background="@drawable/nav_item"
                 android:textColor="@color/nav_text" />
 
+            <!-- v3.83 音效库 -->
+            <TextView
+                android:id="@+id/navSfx"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="音效"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
             </LinearLayout>
             </ScrollView>
         </LinearLayout>
@@ -558,14 +571,31 @@
                     android:layout_marginTop="8dp"
                     android:divider="@null" />
 
-                <Button
-                    android:id="@+id/btnNewRule"
-                    style="@style/BtnPrimary"
+                <!-- v3.92：导出/导入 + 新建规则 同行（导出/导入弹功能选择对话框） -->
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="新建规则"
-                    android:textSize="13sp" />
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnRuleIo"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_weight="1"
+                        android:text="导出 / 导入"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnNewRule"
+                        style="@style/BtnPrimary"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginLeft="8dp"
+                        android:layout_weight="2"
+                        android:text="新建规则"
+                        android:textSize="13sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- ===== 页3：工具（v2.82 整页可滚动，日志区定高不再被挤） ===== -->
@@ -1011,18 +1041,17 @@
                         android:paddingEnd="12dp"
                         android:layout_marginStart="6dp" />
 
-                    <!-- 哨兵-P3：录制开关（仅全屏态显示，录当前全屏那一路） -->
+                    <!-- 哨兵-P3：录制开关（v3.105 文案改测试勿点，防误触；停止态仍显示停止全部） -->
                     <Button
                         android:id="@+id/btnSentryRecord"
                         style="@style/BtnBase"
                         android:layout_width="wrap_content"
                         android:layout_height="40dp"
-                        android:text="● 开始录制"
+                        android:text="测试勿点"
                         android:textSize="13sp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
-                        android:layout_marginStart="6dp"
-                        android:visibility="gone" />
+                        android:layout_marginStart="6dp" />
                 </LinearLayout>
 
                 <!-- P8b 测试行：媒体暂停 / 麦克风静音（单独验证通道用） -->
@@ -1378,6 +1407,33 @@
                         android:layout_marginStart="6dp"
                         android:background="@drawable/shape_input"
                         android:visibility="invisible" />
+                </LinearLayout>
+
+                <!-- v3.103 振动提示音：切提示音外放（引擎通道）播放选中音频，播完恢复 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical">
+
+                    <CheckBox
+                        android:id="@+id/cbVibAudio"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="振动提示音"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btnVibAudio"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:ellipsize="middle"
+                        android:singleLine="true"
+                        android:text="选音频"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
                 <TextView
@@ -2160,6 +2216,30 @@
                             android:textSize="11sp"
                             android:textColor="@color/text_secondary" />
 
+                        <!-- v3.110 副屏悬浮球开关（prefs: floatball2，无副屏时打开会提示） -->
+                        <Switch
+                            android:id="@+id/swFloatBall2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:text="副屏球"
+                            android:textSize="11sp"
+                            android:textColor="@color/text_secondary" />
+
+                        <!-- v3.110d 副屏球缩放循环按钮（外接屏密度不准时手动兜底） -->
+                        <Button
+                            android:id="@+id/btnBall2Scale"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:minWidth="0dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp"
+                            android:text="缩放"
+                            android:textSize="10sp"
+                            android:textColor="@color/text_secondary"
+                            android:background="?android:attr/selectableItemBackground" />
+
                         <!-- v2.86 显示系统应用开关（prefs 记忆，默认关） -->
                         <Switch
                             android:id="@+id/swShowSys"
@@ -2186,6 +2266,32 @@
                         android:textSize="11sp"
                         android:textColor="@color/text_quaternary" />
 
+                    <!-- v3.110 主屏球/副屏球应用列表 tab（prefs: ui.apps_tab） -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="6dp">
+
+                        <Button
+                            android:id="@+id/btnTabMain"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="4dp"
+                            android:text="主屏应用"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnTabSub"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
+                            android:text="副驾屏应用"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
                     <LinearLayout
                         android:id="@+id/llApps"
                         android:layout_width="match_parent"
@@ -2210,6 +2316,22 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
                     android:padding="20dp" />
+            </ScrollView>
+
+            <!-- ===== 页14：音效库（v3.83，内容由 SfxPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageSfx"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llSfx"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </ScrollView>
         </FrameLayout>
     </LinearLayout>

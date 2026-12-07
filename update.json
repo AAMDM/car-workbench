@@ -1,7 +1,7 @@
 {
-  "versionCode": 614,
-  "versionName": "v3.109",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.109/car-workbench-v3.109-614.apk",
-  "sha256": "2914579cf1f0ea4ad7fa862d8620c607b4b67df7af7dd42cfdc0b97889c64524",
-  "changelog": "工作流新增「关闭应用」动作（root am force-stop 强杀，与打开应用成对，老版本容错）；终端页快捷键改名「开机自启开/关」+「找U盘」。"
+  "versionCode": 621,
+  "versionName": "v3.110e",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.110e/car-workbench-v3.110e-621.apk",
+  "sha256": "57b5f008262bd769e02c217afbc59c1fca790a906e7829ded6b1af133fa87b7a",
+  "changelog": "副屏悬浮球（副驾屏 displayId 1 / user 10）：紫描边球 + 精简面板（退出应用/副屏桌面/固定应用网格），尺寸按副屏密度换算 + 缩放循环按钮；应用页双 tab「主屏/副驾屏」，副驾屏应用全套操作（全部限定 user 10）+ 主屏菜单「安装到副驾屏」。"
 }
