@@ -1,7 +1,7 @@
 {
-  "versionCode": 627,
-  "versionName": "v3.111d",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.111d/car-workbench-v3.111d-627.apk",
-  "sha256": "b9259af97d244b2028997fadb6a8e6cdd010e1ee6a08ca2f1b012593c126a77f",
-  "changelog": "互传大改版：「上传文件/安装应用/上传文本」三按钮一行；上传/安装完成弹窗显示结果和目标目录、确定后自动刷新；U盘根目录跟随哨兵页存储设置（整个U盘可浏览）；「位置」面包屑每段可点；未授权存储权限时上传/下载立即报错不再卡死；安装版本门禁（降级包提前拦截，覆盖重装不受影响）。"
+  "versionCode": 633,
+  "versionName": "v3.115",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.115/car-workbench-v3.115-633.apk",
+  "sha256": "5c6740b0c4531e79d49cae66acdcd0b8b7b447875a845d0de5f54dff5fb56f9f",
+  "changelog": "悬浮球新增「开启哨兵」按钮（行车记录仪下方，与关于同行，与哨兵页状态双向同步）；悬浮球「关于/哨兵」支持后台拉起（App 在后台也能直接带到前台落页）；修复互传安装自家 App 假报失败（实际已装成功）；修复 R8 精简导致的能量状态/档位读取失败（哨兵 GATE 恢复正常）；互传安装应用改为仅装主屏；悬浮球收藏应用被卸载后点击自动清理残留；背景图内存优化（设置背景不再翻倍内存）；APK 体积精简至约 0.5MB。"
 }
