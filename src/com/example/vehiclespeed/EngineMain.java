@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class EngineMain {
 
     static final int PORT = 15730;
-    /** 引擎协议版本（对应 Shizuku 通道 buildUserServiceArgs().version=27 的等位自增） */
-    public static final int ENGINE_VERSION = 28;
+    /** 引擎协议版本（媒体动作不再额外派发，强制换掉旧常驻引擎） */
+    public static final int ENGINE_VERSION = 29;
     /** v3.56 活跃宽限：现有客户端空闲低于该值视为存活，拒绝新连接而非顶掉。
      *  活跃客户端 v3.54 起每 30s 必有一次探活 info + 事件流量，40s 取足余量。 */
     static final long ACTIVE_GRACE_MS = 40_000L;
