@@ -163,7 +163,7 @@ public class RuleEngine {
         static final String T_TOGGLE = "toggle";
         /** v3.64 停止播放：停掉 App 侧循环播放与单次播放（场景退出收尾用） */
         static final String T_STOP = "stopplay";
-        /** v3.68 媒体控制：method=next/prev/playpause，root 注入标准媒体键（路由当前媒体会话） */
+        /** v3.68 媒体控制动作（保留旧规则格式；不再额外派发媒体键） */
         static final String T_MEDIA = "media";
         /** v3.96 全局变量：name=变量名，method 存 op（set/add/sub），value=操作数 */
         static final String T_VAR = "var";
@@ -1300,21 +1300,11 @@ public class RuleEngine {
                     notifySink.accept("{\"t\":\"qk\",\"stopplay\":true}");
                     res = "{\"ok\":true,\"stopped\":true}";
                 } else if (Action.T_MEDIA.equals(a.type)) {
-                    // v3.75 会话直派（s 前缀 method）：推送 App → App 进程对活跃会话
-                    // MediaController.dispatchMediaButtonEvent（绕开 ROM 拦截的注入层），
-                    // 派发结果由 App 直接写日志区；本进程不再执行任何 input 注入。
-                    if ("snext".equals(a.method) || "sprev".equals(a.method)
-                            || "spause".equals(a.method)) {
-                        if (notifySink == null) {
-                            throw new RuntimeException("推送通道不可用（App 未连接）");
-                        }
-                        notifySink.accept("{\"t\":\"qk\",\"media\":\"" + a.method + "\"}");
-                        res = "{\"ok\":true,\"media\":\"" + a.method
-                                + "\",\"via\":\"app_session\"}";
-                    } else {
-                        throw new RuntimeException("媒体注入动作已下线（v3.74），"
-                                + "请改用「会话直派」动作: " + a.method);
-                    }
+                    // 方向盘按键已经由原车输入链路处理。旧版在这里再派发一次，
+                    // 会让原车媒体软件收到两次下一曲/暂停事件。
+                    res = "{\"ok\":true,\"media\":\"" + a.method
+                            + "\",\"via\":\"oem\"}";
+                    record(prefix + " 步" + step + " 媒体动作跳过额外派发，保留原车处理");
                 } else if (Action.T_APP.equals(a.type)) {
                     // v3.106 打开应用：root 引擎 monkey LAUNCHER 直启（悬浮球常用应用
                     // v3.06 同款）——与桌面点击同语义正确复用任务，绕过后台启动限制。
