@@ -1,7 +1,7 @@
 {
-  "versionCode": 636,
-  "versionName": "v3.117",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.117/car-workbench-v3.117-636.apk",
-  "sha256": "49509a2b205f712043f4aff527402cc9a823de4875617846fe01d1b1e420d0a6",
-  "changelog": "解除限速（大喇叭）优化：解除不再拦截，每次点击都真实写入 tinymix 53/56（修复此前已解除再点不写入的问题）；按钮文案改为「解除限速」；解除成功后车机语音播报提醒「大喇叭限速已解除，解除期间，请勿开关行人提示音」（仅面板/悬浮球按钮播报，工作流解除限速动作不播报）。"
+  "versionCode": 642,
+  "versionName": "v3.121",
+  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.121/car-workbench-v3.121-642.apk",
+  "sha256": "a2b6f3ec0e28631edfdf19949170e4929ebcb363d86e7e025c4802e907faf5d4",
+  "changelog": "修复更新：打包方式回退为原生打包（弃用 R8 混淆精简）——R8 类合并优化在部分车机上引发引擎拉起失败/外放操作崩溃，非 R8 包实测正常。功能与 v3.120 相同：引擎基于 633 稳定基线；解除限速单按钮纯动作（单次写 tinymix Avas_Mode 0 + Avas_Speed 0，Avas_Gear 不动，无循环无播报）；工作流媒体类新增「解除限速」动作；工具页 AVAS 循环间隔设置卡删除；外放恢复 tinymix 老路。装过 v3.118~v3.120 的用户请务必更新本版。"
 }
