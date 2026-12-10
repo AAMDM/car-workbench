@@ -1,7 +1,9 @@
-{
-  "versionCode": 642,
-  "versionName": "v3.121",
-  "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.121/car-workbench-v3.121-642.apk",
-  "sha256": "a2b6f3ec0e28631edfdf19949170e4929ebcb363d86e7e025c4802e907faf5d4",
-  "changelog": "修复更新：打包方式回退为原生打包（弃用 R8 混淆精简）——R8 类合并优化在部分车机上引发引擎拉起失败/外放操作崩溃，非 R8 包实测正常。功能与 v3.120 相同：引擎基于 633 稳定基线；解除限速单按钮纯动作（单次写 tinymix Avas_Mode 0 + Avas_Speed 0，Avas_Gear 不动，无循环无播报）；工作流媒体类新增「解除限速」动作；工具页 AVAS 循环间隔设置卡删除；外放恢复 tinymix 老路。装过 v3.118~v3.120 的用户请务必更新本版。"
-}
+[
+  {
+    "versionCode": 643,
+    "versionName": "v3.122",
+    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.122/car-workbench-v3.122-643.apk",
+    "sha256": "b55c249f88518693c1f9b0e515aa916db74319304fe87e73f8cd04e385696c01",
+    "changelog": "UI 美化与使用体验优化：界面全面美化（全新配色主题、侧边导航图标化、按钮/对话框/输入框样式统一重绘）；日志区滚动体验优化（新增惯性滚动组件）；各功能页布局细节打磨；功能与 v3.121 完全一致（引擎稳定基线不变），签名不变可直接覆盖安装。"
+  }
+]
