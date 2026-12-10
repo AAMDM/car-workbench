@@ -1,9 +1,9 @@
 [
   {
-    "versionCode": 648,
-    "versionName": "v3.127",
-    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.127/car-workbench-v3.127-648.apk",
-    "sha256": "740a36ab49402579179fe7f44944997a6e818e266400a6e9eaee775563c9c613",
-    "changelog": "新增「充电状态」（9 档枚举）与「放电状态」两个属性，可用于触发条件/工作流判断；修复工作流条件值保存后变回 0、规则编辑页条件行比较符文字不显示（部分车机，弹层同步美化）、哨兵提示音选择进入空目录无上级返回、部分车型盲区相机后台不出画面等问题；引擎稳定基线不变，签名不变可直接覆盖安装。"
+    "versionCode": 649,
+    "versionName": "v3.128",
+    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.128/car-workbench-v3.128-649.apk",
+    "sha256": "729f72946887b4a1f420ad7badd9566e449034bf2ad8ee17d76220667d7c31d0",
+    "changelog": "新增「充电状态」（9 档枚举）与「放电状态」两个属性，可用于触发条件/工作流判断；修复工作流条件值保存后变回 0、规则编辑页条件行比较符文字不显示（部分车机，弹层同步美化）、哨兵提示音选择进入空目录无上级返回等问题；引擎稳定基线不变，签名不变可直接覆盖安装。"
   }
 ]
