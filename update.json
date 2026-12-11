@@ -1,9 +1,9 @@
 [
   {
-    "versionCode": 649,
-    "versionName": "v3.128",
-    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.128/car-workbench-v3.128-649.apk",
-    "sha256": "729f72946887b4a1f420ad7badd9566e449034bf2ad8ee17d76220667d7c31d0",
-    "changelog": "新增「充电状态」（9 档枚举）与「放电状态」两个属性，可用于触发条件/工作流判断；修复工作流条件值保存后变回 0、规则编辑页条件行比较符文字不显示（部分车机，弹层同步美化）、哨兵提示音选择进入空目录无上级返回等问题；引擎稳定基线不变，签名不变可直接覆盖安装。"
+    "versionCode": 650,
+    "versionName": "v3.129",
+    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.129/car-workbench-v3.129-650.apk",
+    "sha256": "e35a2b80058f79c88665daff065956200d33acf8f090556b22cc2d676f312c8b",
+    "changelog": "① 工作流分支判断升级：可设多个分支（条件A→动作b / 条件C→动作d / …），自上而下取第一个条件全满足的分支执行，都不满足走「否则」；旧单分支规则自动兼容，无需迁移。② 开关取反新增「360全景」：实时读取 AVM 状态自动开关。③ 哨兵页保存目录新增「选择」按钮：自动列出 U 盘/内部存储及容量，选中即填，不用再猜盘符。④ 修复应用页冻结/解冻后列表状态不刷新。引擎基线不变，签名不变可直接覆盖安装。"
   }
 ]
