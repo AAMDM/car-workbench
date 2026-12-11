@@ -1,9 +1,9 @@
 [
   {
-    "versionCode": 650,
-    "versionName": "v3.129",
-    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.129/car-workbench-v3.129-650.apk",
-    "sha256": "e35a2b80058f79c88665daff065956200d33acf8f090556b22cc2d676f312c8b",
-    "changelog": "① 工作流分支判断升级：可设多个分支（条件A→动作b / 条件C→动作d / …），自上而下取第一个条件全满足的分支执行，都不满足走「否则」；旧单分支规则自动兼容，无需迁移。② 开关取反新增「360全景」：实时读取 AVM 状态自动开关。③ 哨兵页保存目录新增「选择」按钮：自动列出 U 盘/内部存储及容量，选中即填，不用再猜盘符。④ 修复应用页冻结/解冻后列表状态不刷新。引擎基线不变，签名不变可直接覆盖安装。"
+    "versionCode": 653,
+    "versionName": "v3.132",
+    "apk": "https://github.com/AAMDM/car-workbench/releases/download/v3.132/car-workbench-v3.132-653.apk",
+    "sha256": "f82fb250bf47d760a11f14c5a6721122fe928b5d89b411a9f64c9a43a07ed4bc",
+    "changelog": "① 修复哨兵「选择存储」U 盘识别：部分车型显示 /mnt/media_rw 路径且容量未知的问题，现统一显示实际挂载点（如 /storage/usb1、UUID 命名分区）与容量，选中即填正确路径。② 修复哪吒 L 按键捕获失灵：多按键设备车机优先使用 SVP 按键设备，QVM 虚拟设备兜底。③ 无 tinymix 车型外放自动降级：读取走本地记忆、写入走 HAL setPersonalAVAS（快捷卡/工作流取反/哨兵提示音自动生效）。引擎基线不变，签名不变可直接覆盖安装。"
   }
 ]
