@@ -1,6 +1,6 @@
 # 行车行程记录模块（feat/trip-log）
 
-> 版本：v3.134-trip ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log`
+> 版本：v3.134-trip（v3.135 起采样降频 + ODO 里程优先） ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log` → `feat/energy-guard`
 
 ## 1. 模块目标
 
@@ -37,7 +37,8 @@
 ```
 TripEngine   ← 纯 Java（无 android.* 依赖）：状态机 + 梯形积分，可脱离设备跑 JVM 单测
 TripStore    ← 持久化：trips.json(≤300 条) / trip_active.json(崩溃现场) / SharedPreferences("trip")
-TripRecorder ← 采样调度与生命周期：独立 HandlerThread("trip-sampler")，1Hz 行驶 / 2s 空闲
+TripRecorder ← 采样调度与生命周期：独立 HandlerThread("trip-sampler")，
+               v3.135 起 2s 行驶 / 3s 空闲 / 4s 驻车下电；巡航不读档位电源、驻车不读 SOC/ODO
 TripPage     ← UI：状态卡 + 开关/结束/容量/清空 + 累计卡 + 历史列表(详情/长按删除)
 ```
 
@@ -48,6 +49,17 @@ TripPage     ← UI：状态卡 + 开关/结束/容量/清空 + 累计卡 + 历�
 - `res/layout/activity_main.xml`：导航加 `navTrip`、页面区加 `pageTrip`
 
 关闭自动记录且无进行中行程时**零采样**（不进采样线程，不读属性）。
+
+## 4.1 v3.135 省电与里程来源（实测/定稿）
+
+- 采样：行驶 2s（原 1s）/ 空闲 3s（原 2s）/ 驻车下电 4s；巡航（车速≥5）只读 车速+SOC+ODO（3 次 IPC/2s），
+  驻车只读 车速+档位+电源（3 次 IPC/4s），比 v3.134 的 4 次 IPC/1s 常驻降低 65%~80%。
+  起步判定改时间窗（车速≥3 持续 2s，不再依赖 tick 数），对任意采样周期稳定。
+- 平均车速 = 里程 ÷ 时长（`Trip.avgSpeedKmh = distanceKm / durationMs`，本来就是除出来的，不是对车速取平均）。
+- 里程：车机 HIDL 有 ODO 类属性（HZ_ICU_ODOMETER / HZ_BDCS7_ODOMETER / HZ_ICU_TRIP），v3.135 起
+  TripRecorder 自动探测并读取原始值；TripEngine 结束前用「速度积分」与「ODO 差值」交叉校验，
+  自动识别单位（km / 0.1km / 0.01km / m），一致则里程取 ODO（`distanceSource=odo`），
+  无 ODO 或两者严重不符（>30%）时回退积分（`distanceSource=integral`）。
 
 ## 5. 状态机与积分定稿参数
 

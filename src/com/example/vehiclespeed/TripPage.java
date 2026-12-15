@@ -89,8 +89,9 @@ public final class TripPage {
         c1.addView(btnCap);
 
         TextView hint = text(act,
-                "说明：里程由车速积分估算；电耗按 SOC 变化 × 电池容量估算；"
-                        + "轨迹需定位数据（本模块不采集）；油耗需油量属性（当前车型属性目录未提供，暂不记录）。",
+                "说明：里程优先取仪表 ODO 里程（与 2 秒车速积分交叉校验，无 ODO 时用积分估算）；"
+                        + "平均车速 = 里程 ÷ 时长；电耗按 SOC 变化 × 电池容量估算；"
+                        + "轨迹需定位数据（不采集）；油耗需油量属性（未提供，不记录）。",
                 11f, R.color.text_quaternary);
         hint.setLayoutParams(lpTop(8, act));
         c1.addView(hint);
@@ -377,7 +378,9 @@ public final class TripPage {
         sb.append("结束：").append(fmtFull(t.endWall)).append('\n');
         sb.append("时长：").append(dur(t.durationMs))
                 .append("（其中行驶 ").append(dur(t.movingMs)).append("）\n");
-        sb.append("里程：").append(f2(t.distanceKm)).append(" km（车速积分估算）\n");
+        sb.append("里程：").append(f2(t.distanceKm)).append(" km（")
+                .append("odo".equals(t.distanceSource) ? "仪表 ODO 里程" : "车速积分估算")
+                .append("）\n");
         sb.append("速度：均速 ").append(f1(t.avgSpeedKmh))
                 .append(" · 行驶均速 ").append(f1(t.movingAvgKmh))
                 .append(" · 最高 ").append(f1(t.maxSpeedKmh)).append(" km/h\n");

@@ -21,7 +21,7 @@ public final class TripEngine {
 
     // ---- 可审阅/可测试阈值（与设计方案定稿一致） ----
     public static final double START_SPEED_KMH = 3.0;      // 起步阈值
-    public static final int START_TICKS = 2;               // 连续满足才起程（防抖）
+    public static final long START_HOLD_MS = 2_000L;       // 满足起步条件持续 2s 才起程（防抖，按时间不按 tick 数）
     public static final double MOVING_SPEED_KMH = 1.0;     // 计入「行驶时长」的下限
     public static final long END_P_MS = 5_000L;            // P 档持续 5s → 结束
     public static final long END_IDLE_MS = 180_000L;       // 静止 3 分钟 → 结束（等红灯不截断）
@@ -33,6 +33,9 @@ public final class TripEngine {
     public static final double MIN_TRIP_KM = 0.02;         // 最短有效里程
     public static final long MIN_TRIP_MS = 30_000L;        // 最短有效时长
     public static final long RESTART_LOCK_MS = 5_000L;     // 结束后的起程锁定（防抖）
+    public static final double MIN_ODO_CHECK_KM = 0.1;     // ODO 交叉校验最小里程（过短不做单位判定）
+    /** ODO 原始值可能的单位换算（1=km, 10=0.1km, 100=0.01km, 1000=m），与积分里程比对后择一 */
+    private static final double[] ODO_SCALES = {1, 10, 100, 1000};
 
     /** 一条行程账本。JSON 序列化在 TripStore（保持本类零依赖）。 */
     public static final class Trip {
@@ -43,6 +46,8 @@ public final class TripEngine {
         public double socStart = Double.NaN, socEnd = Double.NaN; // SOC 起止 %
         public double capacityKwh;           // 计算电耗时采用的电池容量
         public String endReason = "";        // 结束原因
+        public double odoStart = Double.NaN, odoEnd = Double.NaN; // 仪表里程原始值（单位未知，仅诊断）
+        public String distanceSource = "integral"; // 里程来源：odo=仪表里程 / integral=车速积分
 
         // ---- 派生字段（finalizeDerived 计算，便于展示/排序） ----
         public double avgSpeedKmh;           // 全程均速 = 里程/总时长
@@ -75,6 +80,9 @@ public final class TripEngine {
             c.socEnd = socEnd;
             c.capacityKwh = capacityKwh;
             c.endReason = endReason;
+            c.odoStart = odoStart;
+            c.odoEnd = odoEnd;
+            c.distanceSource = distanceSource;
             c.avgSpeedKmh = avgSpeedKmh;
             c.movingAvgKmh = movingAvgKmh;
             c.energyKwh = energyKwh;
@@ -89,6 +97,7 @@ public final class TripEngine {
         public long wall;           // System.currentTimeMillis()
         public double speedKmh = Double.NaN;
         public double soc = Double.NaN;
+        public double odoRaw = Double.NaN; // 仪表里程原始读数（km/0.1km 未知，NaN=不可用）
         public int gear = -1;       // 1=P 2=R 3=N 4=D 5=S；-1=未知
         public int power = -1;      // 0=OFF 1=ACC 2=ON 3=CRANK；-1=未知
     }
@@ -108,7 +117,8 @@ public final class TripEngine {
     private long lastWall;
     private long lastValidMono;
     private long lastValidWall;
-    private int startStreak;
+    private int startStreak;   // 兼容保留（v3.135 起起步判定改用 movingSince 时间窗）
+    private long movingSince = -1;
     private long pSince = -1;
     private long idleSince = -1;
     private long offSince = -1;
@@ -156,6 +166,7 @@ public final class TripEngine {
         final long wall = s.wall;
         final double speed = isValidSpeed(s.speedKmh) ? s.speedKmh : Double.NaN;
         final double soc = isValidSoc(s.soc) ? s.soc : Double.NaN;
+        final double odo = isFinite(s.odoRaw) && s.odoRaw > 0 ? s.odoRaw : Double.NaN;
         final int gear = (s.gear >= 1 && s.gear <= 5) ? s.gear : -1;
         final int power = (s.power >= 0 && s.power <= 3) ? s.power : -1;
 
@@ -163,13 +174,18 @@ public final class TripEngine {
             boolean moving = !Double.isNaN(speed) && speed >= START_SPEED_KMH
                     && gear != 1 && power != 0;
             if (moving) {
+                if (movingSince < 0) {
+                    movingSince = now;
+                }
                 startStreak++;
             } else {
+                movingSince = -1;
                 startStreak = 0;
             }
-            if (startStreak >= START_TICKS && now >= restartLockUntil) {
-                startTrip(speed, soc, now, wall);
+            if (moving && now - movingSince >= START_HOLD_MS && now >= restartLockUntil) {
+                startTrip(speed, soc, odo, now, wall);
                 startStreak = 0;
+                movingSince = -1;
                 r.started = true;
             } else {
                 return r;
@@ -187,6 +203,12 @@ public final class TripEngine {
                     trip.socStart = soc;
                 }
                 trip.socEnd = soc;
+            }
+            if (!Double.isNaN(odo)) {
+                if (Double.isNaN(trip.odoStart)) {
+                    trip.odoStart = odo;
+                }
+                trip.odoEnd = odo;
             }
 
             // 1) 数据超时收尾（引擎断/属性一直读不到）
@@ -304,7 +326,7 @@ public final class TripEngine {
         return keep ? t : null;
     }
 
-    private void startTrip(double speed, double soc, long now, long wall) {
+    private void startTrip(double speed, double soc, double odo, long now, long wall) {
         Trip t = new Trip();
         t.startWall = wall;
         t.endWall = wall;
@@ -312,6 +334,10 @@ public final class TripEngine {
         if (!Double.isNaN(soc)) {
             t.socStart = soc;
             t.socEnd = soc;
+        }
+        if (!Double.isNaN(odo)) {
+            t.odoStart = odo;
+            t.odoEnd = odo;
         }
         t.capacityKwh = capacityKwh;
         trip = t;
@@ -330,6 +356,7 @@ public final class TripEngine {
         Trip t = trip;
         t.endWall = endWall;
         t.endReason = reason;
+        resolveOdo(t);
         t.finalizeDerived();
         boolean keep = t.durationMs >= MIN_TRIP_MS || t.distanceKm >= MIN_TRIP_KM;
         state = IDLE;
@@ -341,6 +368,40 @@ public final class TripEngine {
         offSince = -1;
         restartLockUntil = nowMono + RESTART_LOCK_MS;
         return keep ? t : null;
+    }
+
+    /**
+     * 仪表 ODO 里程交叉校验：有 ODO 起止值时，按可能的单位换算（km/0.1km/0.01km/m）
+     * 与速度积分里程比对，最接近且在容差内的那个视为真实里程（source=odo），
+     * 否则保留积分结果（source=integral）。里程过短（<0.1km）不做判定，避免舍入误导。
+     */
+    static void resolveOdo(Trip t) {
+        if (t == null || Double.isNaN(t.odoStart) || Double.isNaN(t.odoEnd)) {
+            return;
+        }
+        double raw = t.odoEnd - t.odoStart;
+        double integral = t.distanceKm;
+        if (!(raw > 0) || !(integral >= MIN_ODO_CHECK_KM)) {
+            return;
+        }
+        double best = -1;
+        double bestDiff = Double.MAX_VALUE;
+        for (double scale : ODO_SCALES) {
+            double cand = raw / scale;
+            double diff = Math.abs(cand - integral);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = cand;
+            }
+        }
+        if (best > 0 && bestDiff <= Math.max(0.30 * integral, 0.08)) {
+            t.distanceKm = best;
+            t.distanceSource = "odo";
+        }
+    }
+
+    private static boolean isFinite(double v) {
+        return !Double.isNaN(v) && !Double.isInfinite(v);
     }
 
     private static boolean isValidSpeed(double v) {

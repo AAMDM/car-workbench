@@ -105,6 +105,13 @@ public final class TripStore {
                 o.put("kwhPer100km", t.kwhPer100km);
             }
             o.put("endReason", t.endReason == null ? "" : t.endReason);
+            if (!Double.isNaN(t.odoStart)) {
+                o.put("odoStart", t.odoStart);
+            }
+            if (!Double.isNaN(t.odoEnd)) {
+                o.put("odoEnd", t.odoEnd);
+            }
+            o.put("distanceSource", t.distanceSource == null ? "integral" : t.distanceSource);
         } catch (Throwable ignore) {
         }
         return o;
@@ -126,6 +133,9 @@ public final class TripStore {
         t.energyKwh = o.has("energyKwh") ? o.optDouble("energyKwh", Double.NaN) : Double.NaN;
         t.kwhPer100km = o.has("kwhPer100km") ? o.optDouble("kwhPer100km", Double.NaN) : Double.NaN;
         t.endReason = o.optString("endReason", "");
+        t.odoStart = o.has("odoStart") ? o.optDouble("odoStart", Double.NaN) : Double.NaN;
+        t.odoEnd = o.has("odoEnd") ? o.optDouble("odoEnd", Double.NaN) : Double.NaN;
+        t.distanceSource = o.optString("distanceSource", "integral");
         return t;
     }
 

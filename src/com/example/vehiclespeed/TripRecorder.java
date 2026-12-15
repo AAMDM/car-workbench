@@ -37,8 +37,18 @@ public final class TripRecorder {
     private static final long P_GEAR = 557844012L;
     private static final long P_POWER = 557844094L;
 
-    private static final long TICK_RUNNING_MS = 1_000L;
-    private static final long TICK_IDLE_MS = 2_000L;
+    // v3.135 采样降频（省电）：行驶 2s（原 1s）/ 空闲 3s（原 2s）/ 驻车下电 4s
+    private static final long TICK_RUNNING_MS = 2_000L;
+    private static final long TICK_IDLE_MS = 3_000L;
+    private static final long TICK_PARK_MS = 4_000L;
+    private static final long ODO_REPROBE_MS = 600_000L;
+
+    // 仪表里程候选（hidl-src VehicleProperty 中的 ODO 类属性，按优先级探测；-1=不可用缓存）
+    private static final long[] ODO_CANDIDATES = {
+            559941208L, // HZ_ICU_ODOMETER 仪表总里程
+            559941211L, // HZ_BDCS7_ODOMETER
+            559941266L  // HZ_ICU_TRIP 小计里程
+    };
     private static final long SNAPSHOT_MS = 5_000L;
     private static final long RESTORE_MAX_GAP_MS = 10 * 60 * 1000L;
 
@@ -48,6 +58,10 @@ public final class TripRecorder {
     private static Handler handler;
     private static TripEngine engine;
     private static long lastSnapshotMono;
+    private static volatile long sOdoProp;      // 0=未探测
+    private static volatile long sOdoProbeAt;
+    private static volatile int sLastPower = -1;
+    private static volatile int sLastGear = -1;
     private static final List<TripEngine.Trip> sTrips = new ArrayList<>();
 
     private TripRecorder() {
@@ -88,8 +102,7 @@ public final class TripRecorder {
             }
             final Handler h = handler;
             if (h != null) {
-                h.postDelayed(this, (engine != null && engine.isRunning())
-                        ? TICK_RUNNING_MS : TICK_IDLE_MS);
+                h.postDelayed(this, nextDelay());
             }
         }
     };
@@ -109,9 +122,23 @@ public final class TripRecorder {
         IVehicleBridge b = AppCore.bridge;
         if (b != null) {
             s.speedKmh = readFloat(b, P_SPEED);
-            s.soc = readFloat(b, P_SOC);
-            s.gear = readInt(b, P_GEAR);
-            s.power = readInt(b, P_POWER);
+            // 省电（v3.135）：巡航（车速≥5）不必读档位/电源；驻车（空闲且未起步）不必读 SOC/ODO
+            boolean slow = Double.isNaN(s.speedKmh) || s.speedKmh < 5.0;
+            boolean nearStart = !running && !Double.isNaN(s.speedKmh) && s.speedKmh >= 2.0;
+            if (!running || slow) {
+                s.gear = readInt(b, P_GEAR);
+                s.power = readInt(b, P_POWER);
+                if (s.power >= 0) {
+                    sLastPower = s.power;
+                }
+                if (s.gear >= 0) {
+                    sLastGear = s.gear;
+                }
+            }
+            if (running || nearStart) {
+                s.soc = readFloat(b, P_SOC);
+                s.odoRaw = readOdo(b);
+            }
         }
         engine.setCapacityKwh(TripStore.capacityKwh(appCtx));
         TripEngine.Result r = engine.onSample(s);
@@ -140,6 +167,46 @@ public final class TripRecorder {
     }
 
     // ---------------- 属性读取 ----------------
+
+    /** 下一次采样间隔：行驶 2s / 驻车下电 4s / 其他空闲 3s */
+    private static long nextDelay() {
+        if (engine != null && engine.isRunning()) {
+            return TICK_RUNNING_MS;
+        }
+        if (sLastPower == 0 && sLastGear == 1) {
+            return TICK_PARK_MS;
+        }
+        return TICK_IDLE_MS;
+    }
+
+    /**
+     * 读仪表 ODO 里程（原始值，单位由 TripEngine 与积分里程交叉校验后确定）。
+     * 首次探测候选属性并缓存；全部不可用时 10 分钟内不再重复探测。
+     */
+    private static double readOdo(IVehicleBridge b) {
+        long now = SystemClock.elapsedRealtime();
+        long p = sOdoProp;
+        if (p == 0 || (p < 0 && now - sOdoProbeAt > ODO_REPROBE_MS)) {
+            p = -1;
+            for (long cand : ODO_CANDIDATES) {
+                double v = readFloat(b, cand);
+                if (!Double.isNaN(v) && v > 0) {
+                    p = cand;
+                    break;
+                }
+            }
+            sOdoProp = p;
+            sOdoProbeAt = now;
+            if (p > 0) {
+                AppCore.log(LOG + "里程源：仪表 ODO 属性 " + p + " 可用（优先于车速积分）");
+            }
+        }
+        if (p <= 0) {
+            return Double.NaN;
+        }
+        double v = readFloat(b, p);
+        return (!Double.isNaN(v) && v > 0) ? v : Double.NaN;
+    }
 
     private static double readFloat(IVehicleBridge b, long prop) {
         try {
