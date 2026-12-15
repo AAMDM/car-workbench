@@ -36,6 +36,14 @@ public final class TripRecorder {
     private static final long P_SOC = 559941152L;
     private static final long P_GEAR = 557844012L;
     private static final long P_POWER = 557844094L;
+    // v3.136 数据来源复查：电耗/油耗也全部从车辆属性读取
+    private static final long P_ENERGY_KWH = 559941213L;   // HZ_BMS8_STATEOFENERGY 剩余电量 kWh（与首页能量卡同源）
+    private static final long P_FUEL_LEVEL = 559941122L;   // HZ_FUEL_LEVEL 油量（增程版；纯电版读不到为 NaN）
+    private static final long P_FUEL_CONSUME = 559941221L; // HZ_FUEL_CONSUMPTION_THIS 车机本次油耗
+    private static final long INFO_EV_BATTERY_CAPACITY = 291504390L; // 标准 INFO：电池容量 Wh（float）
+    private static final long INFO_FUEL_CAPACITY = 291504388L;       // 标准 INFO：油箱容量 mL（float）
+    private static final long INFO_RETRY_MS = 600_000L;     // INFO 属性探测重试间隔
+    private static final int EXTRA_READ_EVERY = 5;          // 行驶中电量/油耗每 5 个 tick（约 10s）读一次
 
     // v3.135 采样降频（省电）：行驶 2s（原 1s）/ 空闲 3s（原 2s）/ 驻车下电 4s
     private static final long TICK_RUNNING_MS = 2_000L;
@@ -62,6 +70,9 @@ public final class TripRecorder {
     private static volatile long sOdoProbeAt;
     private static volatile int sLastPower = -1;
     private static volatile int sLastGear = -1;
+    private static volatile boolean sInfoProbed;
+    private static volatile long sInfoProbeAt;
+    private static long sTickCount;
     private static final List<TripEngine.Trip> sTrips = new ArrayList<>();
 
     private TripRecorder() {
@@ -74,7 +85,8 @@ public final class TripRecorder {
         }
         appCtx = c.getApplicationContext();
         engine = new TripEngine();
-        engine.setCapacityKwh(TripStore.capacityKwh(appCtx));
+        engine.setCapacityKwh(TripStore.effectiveCapacityKwh(appCtx));
+        engine.setFuelTankL(TripStore.fuelTankL(appCtx));
         synchronized (sTrips) {
             sTrips.clear();
             sTrips.addAll(TripStore.loadTrips(appCtx));
@@ -120,7 +132,9 @@ public final class TripRecorder {
         s.mono = SystemClock.elapsedRealtime();
         s.wall = System.currentTimeMillis();
         IVehicleBridge b = AppCore.bridge;
+        sTickCount++;
         if (b != null) {
+            probeVehicleInfo(b);
             s.speedKmh = readFloat(b, P_SPEED);
             // 省电（v3.135）：巡航（车速≥5）不必读档位/电源；驻车（空闲且未起步）不必读 SOC/ODO
             boolean slow = Double.isNaN(s.speedKmh) || s.speedKmh < 5.0;
@@ -138,9 +152,16 @@ public final class TripRecorder {
             if (running || nearStart) {
                 s.soc = readFloat(b, P_SOC);
                 s.odoRaw = readOdo(b);
+                // 电量/油耗：起步瞬间必读（nearStart），行驶中每 ~10s 读一次（省 IPC，起止差精度足够）
+                if (nearStart || sTickCount % EXTRA_READ_EVERY == 0) {
+                    s.energyKwh = readFloat(b, P_ENERGY_KWH);
+                    s.fuelLevel = readFloat(b, P_FUEL_LEVEL);
+                    s.fuelConsumeThis = readFloat(b, P_FUEL_CONSUME);
+                }
             }
         }
-        engine.setCapacityKwh(TripStore.capacityKwh(appCtx));
+        engine.setCapacityKwh(TripStore.effectiveCapacityKwh(appCtx));
+        engine.setFuelTankL(TripStore.fuelTankL(appCtx));
         TripEngine.Result r = engine.onSample(s);
         if (r.started) {
             AppCore.log(LOG + "开始记录（车速 " + fmt1(s.speedKmh) + " km/h）");
@@ -177,6 +198,56 @@ public final class TripRecorder {
             return TICK_PARK_MS;
         }
         return TICK_IDLE_MS;
+    }
+
+    /**
+     * 从车辆 INFO 属性读取静态参数（v3.136 数据来源复查）：
+     *  - INFO_EV_BATTERY_CAPACITY（Wh，float）→ 电池容量 kWh，写入 TripStore，优先于内置默认 40kWh
+     *  - INFO_FUEL_CAPACITY（mL，float）→ 油箱容量 L，用于油量差估算油耗
+     * 读不到（车机未实现）时保持用户手填/默认值；10 分钟后再试，不频繁打扰 HAL。
+     */
+    private static void probeVehicleInfo(IVehicleBridge b) {
+        long now = SystemClock.elapsedRealtime();
+        if (sInfoProbed && now - sInfoProbeAt < INFO_RETRY_MS) {
+            return;
+        }
+        sInfoProbed = true;
+        sInfoProbeAt = now;
+        try {
+            double capRaw = readFloat(b, INFO_EV_BATTERY_CAPACITY);
+            double capKwh = Double.NaN;
+            if (!Double.isNaN(capRaw) && capRaw > 0) {
+                // 标准单位 Wh；个别车机直接给 kWh，按量级兼容
+                if (capRaw >= 1000 && capRaw <= 300000) {
+                    capKwh = capRaw / 1000.0;
+                } else if (capRaw >= 5 && capRaw < 1000) {
+                    capKwh = capRaw;
+                }
+            }
+            if (!Double.isNaN(capKwh)) {
+                double old = TripStore.vehicleCapacityKwh(appCtx);
+                TripStore.setVehicleCapacityKwh(appCtx, capKwh);
+                AppCore.log(LOG + "电池容量源：车机 INFO_EV_BATTERY_CAPACITY = "
+                        + fmt1(capRaw) + " → " + fmt1(capKwh) + " kWh"
+                        + (Double.isNaN(old) || Math.abs(old - capKwh) > 0.05 ? "" : "（未变）"));
+            } else {
+                AppCore.log(LOG + "电池容量：车机未提供 INFO_EV_BATTERY_CAPACITY，使用"
+                        + ("manual".equals(TripStore.capacitySource(appCtx)) ? "手动值" : "内置默认值"));
+            }
+            double tankRaw = readFloat(b, INFO_FUEL_CAPACITY);
+            if (!Double.isNaN(tankRaw) && tankRaw > 0) {
+                // 标准单位 mL；个别车机直接给 L，按量级兼容
+                double tankL = tankRaw >= 1000 && tankRaw <= 300000 ? tankRaw / 1000.0
+                        : (tankRaw >= 5 && tankRaw < 1000 ? tankRaw : Double.NaN);
+                if (!Double.isNaN(tankL)) {
+                    TripStore.setFuelTankL(appCtx, tankL);
+                    AppCore.log(LOG + "油箱容量源：车机 INFO_FUEL_CAPACITY = "
+                            + fmt1(tankRaw) + " → " + fmt1(tankL) + " L");
+                }
+            }
+        } catch (Throwable t) {
+            AppCore.log(LOG + "INFO 属性探测失败: " + t.getMessage());
+        }
     }
 
     /**
@@ -372,9 +443,18 @@ public final class TripRecorder {
         double cv = TripStore.clampCap(v);
         TripStore.setCapacityKwh(c, cv);
         if (engine != null) {
-            engine.setCapacityKwh(cv);
+            engine.setCapacityKwh(TripStore.effectiveCapacityKwh(c));
         }
-        AppCore.log(LOG + "电池容量设为 " + cv + " kWh");
+        AppCore.log(LOG + "电池容量手动设为 " + cv + " kWh（覆盖车机读取值）");
+    }
+
+    /** 清除手动覆盖，恢复使用车机读取的容量（无车机值则回退默认）。 */
+    public static void clearManualCapacity(Context c) {
+        TripStore.clearManualCap(c);
+        if (engine != null) {
+            engine.setCapacityKwh(TripStore.effectiveCapacityKwh(c));
+        }
+        AppCore.log(LOG + "电池容量恢复自动：来源=" + TripStore.capacitySource(c));
     }
 
     // ---------------- 工具 ----------------

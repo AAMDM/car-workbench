@@ -89,9 +89,10 @@ public final class TripPage {
         c1.addView(btnCap);
 
         TextView hint = text(act,
-                "说明：里程优先取仪表 ODO 里程（与 2 秒车速积分交叉校验，无 ODO 时用积分估算）；"
-                        + "平均车速 = 里程 ÷ 时长；电耗按 SOC 变化 × 电池容量估算；"
-                        + "轨迹需定位数据（不采集）；油耗需油量属性（未提供，不记录）。",
+                "数据来源：车速/SOC/档位/电源/里程(ODO)/剩余电量/油量/油耗均通过车辆属性接口"
+                        + "（getRawProp）从车机读取；平均车速 = 里程 ÷ 时长；"
+                        + "电耗优先取车机剩余电量差，无则按 SOC 变化 × 车机电池容量估算；"
+                        + "轨迹不采集（车辆属性无经纬度）。",
                 11f, R.color.text_quaternary);
         hint.setLayoutParams(lpTop(8, act));
         c1.addView(hint);
@@ -231,8 +232,11 @@ public final class TripPage {
         boolean auto = TripStore.autoEnabled(actRef);
         btnAuto.setText("自动记录：" + (auto ? "开" : "关"));
         btnEnd.setVisibility(TripRecorder.isRunning() ? View.VISIBLE : View.GONE);
+        String src = TripStore.capacitySource(actRef);
+        String srcLabel = "manual".equals(src) ? "手动覆盖"
+                : ("vehicle".equals(src) ? "车机读取" : "内置默认");
         btnCap.setText(String.format(Locale.US,
-                "电池容量：%.1f kWh（点击修改）", TripStore.capacityKwh(actRef)));
+                "电池容量：%.1f kWh（%s）", TripStore.effectiveCapacityKwh(actRef), srcLabel));
     }
 
     private static void updateLive() {
@@ -373,6 +377,8 @@ public final class TripPage {
         String energy = Double.isNaN(t.energyKwh) ? "—"
                 : String.format(Locale.US, "%.2f kWh（%s）", t.energyKwh,
                 Double.isNaN(t.kwhPer100km) ? "—" : String.format(Locale.US, "%.1f kWh/100km", t.kwhPer100km));
+        String energySrc = Double.isNaN(t.energyKwh) ? ""
+                : ("bms".equals(t.energySource) ? " · 车机剩余电量差" : " · SOC×容量估算");
         StringBuilder sb = new StringBuilder();
         sb.append("开始：").append(fmtFull(t.startWall)).append('\n');
         sb.append("结束：").append(fmtFull(t.endWall)).append('\n');
@@ -385,10 +391,25 @@ public final class TripPage {
                 .append(" · 行驶均速 ").append(f1(t.movingAvgKmh))
                 .append(" · 最高 ").append(f1(t.maxSpeedKmh)).append(" km/h\n");
         sb.append("SOC：").append(soc).append('\n');
-        sb.append("电耗：").append(energy)
-                .append(" · 按 ").append(f1(t.capacityKwh)).append(" kWh 容量估算\n");
-        sb.append("油耗：—（当前车型未提供油量属性）\n");
-        sb.append("轨迹：不采集（无定位数据）\n");
+        sb.append("电耗：").append(energy).append(energySrc);
+        if ("soc".equals(t.energySource)) {
+            sb.append("（容量 ").append(f1(t.capacityKwh)).append(" kWh）");
+        }
+        sb.append('\n');
+        String fuel;
+        if (!Double.isNaN(t.fuelLPer100km) && "car".equals(t.fuelSource)) {
+            fuel = String.format(Locale.US, "%.1f L/100km（车机 HZ_FUEL_CONSUMPTION_THIS）", t.fuelLPer100km);
+        } else if (!Double.isNaN(t.fuelLPer100km) && "level".equals(t.fuelSource)) {
+            fuel = String.format(Locale.US, "%.1f L/100km（车机油量差 × 油箱 %.0f L 估算）",
+                    t.fuelLPer100km, t.fuelTankL);
+        } else if (!Double.isNaN(t.fuelLevelStart) && !Double.isNaN(t.fuelLevelEnd)) {
+            fuel = String.format(Locale.US, "车机油量 %.1f → %.1f（原值，未提供本次油耗）",
+                    t.fuelLevelStart, t.fuelLevelEnd);
+        } else {
+            fuel = "—（车机未提供油量属性，纯电车型无油耗）";
+        }
+        sb.append("油耗：").append(fuel).append('\n');
+        sb.append("轨迹：不采集（车辆属性无经纬度）\n");
         sb.append("结束原因：").append(
                 t.endReason == null || t.endReason.isEmpty() ? "—" : t.endReason);
         new AlertDialog.Builder(act)
@@ -402,13 +423,13 @@ public final class TripPage {
         final EditText et = new EditText(act);
         et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         et.setSingleLine(true);
-        et.setText(String.valueOf(TripStore.capacityKwh(act)));
+        et.setText(String.valueOf(TripStore.effectiveCapacityKwh(act)));
         int p = dp(act, 16);
         et.setPadding(p, p, p, p);
-        new AlertDialog.Builder(act)
+        AlertDialog.Builder b = new AlertDialog.Builder(act)
                 .setTitle("电池容量（kWh）")
-                .setMessage("用于按 SOC 变化估算电耗。哪吒 L 增程版约 40.3 kWh，"
-                        + "纯电车型按实际容量填写（范围 10–150）。")
+                .setMessage("优先使用车机读取的容量（INFO_EV_BATTERY_CAPACITY）；"
+                        + "手动填写将覆盖车机值，用于按 SOC 变化估算电耗（范围 10–150）。")
                 .setView(et)
                 .setPositiveButton("保存", (d, w) -> {
                     try {
@@ -419,13 +440,20 @@ public final class TripPage {
                         }
                         TripRecorder.setCapacityKwh(act, v);
                         refreshControls();
-                        toast(act, "电池容量已设为 " + v + " kWh");
+                        toast(act, "电池容量已设为 " + v + " kWh（手动）");
                     } catch (Throwable t) {
                         toast(act, "输入无效");
                     }
                 })
-                .setNegativeButton("取消", null)
-                .show();
+                .setNegativeButton("取消", null);
+        if (TripStore.hasManualCap(act)) {
+            b.setNeutralButton("跟随车机", (d, w) -> {
+                TripRecorder.clearManualCapacity(act);
+                refreshControls();
+                toast(act, "已恢复自动容量");
+            });
+        }
+        b.show();
     }
 
     private static void confirmDelete(final MainActivity act, final TripEngine.Trip t) {

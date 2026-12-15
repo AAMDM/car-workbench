@@ -1,6 +1,6 @@
 # 行车行程记录模块（feat/trip-log）
 
-> 版本：v3.134-trip（v3.135 起采样降频 + ODO 里程优先） ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log` → `feat/energy-guard`
+> 版本：v3.136-vehicle（v3.134 行程基底 → v3.135 降频/ODO → v3.136 全量车机数据源复查） ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log` → `feat/energy-guard`
 
 ## 1. 模块目标
 
@@ -15,10 +15,12 @@
 | 档位 | `HZ_GEAR_STATUS`(557844012, 1=P 2=R 3=N 4=D 5=S) | 用于起停判定 |
 | 电源态 | `HZ_POWER_MODE`(557844094, 0=OFF 1=ACC 2=ON 3=CRANK) | 用于结束判定 |
 | 电量 | `HZ_STATE_CHARGE`(559941152, float %) | 用于电耗估算 |
-| 里程 | 无里程(ODO)属性 | **车速梯形积分估算** |
-| 电耗 | 无外放/回路电量属性 | **(SOC起−SOC止)×电池容量**，容量默认 40.0kWh 可配（10~150） |
-| 轨迹 | 无定位通道 | **不做**，页面标注 |
-| 油耗 | 无油量属性（纯电车型） | **不做**，页面标注 |
+| 里程 | `HZ_ICU_ODOMETER`(559941208) / `HZ_BDCS7_ODOMETER`(559941211) / `HZ_ICU_TRIP`(559941266) | 起动优先读车机 ODO，与车速积分交叉校验；读不到才回退积分（v3.135） |
+| 剩余电量 | `HZ_BMS8_STATEOFENERGY`(559941213, float kWh) | v3.136 起**电耗优先取车机剩余电量起止差**，更准且不依赖容量 |
+| 电池容量 | `INFO_EV_BATTERY_CAPACITY`(291504390, float Wh，标准 INFO) | v3.136 起从车机读取（Wh→kWh）；读不到才用手动值/默认 40kWh |
+| 电耗 | 车机剩余电量差；回退 `(SOC起−SOC止)×电池容量` | 来源标记 `energySource=bms/soc` |
+| 油耗 | `HZ_FUEL_CONSUMPTION_THIS`(559941221) / `HZ_FUEL_LEVEL`(559941122) / `INFO_FUEL_CAPACITY`(291504388, mL) | v3.136 起从车机读取（增程版）；纯电版读不到显示「—」 |
+| 轨迹 | 车辆属性表无经纬度（仅有 GPS 天线/卫星状态） | **不做**，页面标注 |
 
 ## 3. 为什么不用现有「工作流」模块实现
 
@@ -49,6 +51,23 @@ TripPage     ← UI：状态卡 + 开关/结束/容量/清空 + 累计卡 + 历�
 - `res/layout/activity_main.xml`：导航加 `navTrip`、页面区加 `pageTrip`
 
 关闭自动记录且无进行中行程时**零采样**（不进采样线程，不读属性）。
+
+## 4.2 v3.136 数据来源复查（全部来自车机属性）
+
+| 字段 | 读取属性 | 来源 |
+|---|---|---|
+| 车速/最高车速/均速 | `HZ_SPEED_STATUS` 559941197 | 车机 HAL（`getRawProp`） |
+| SOC 起止 | `HZ_STATE_CHARGE` 559941152 | 车机 HAL |
+| 档位/电源 | `HZ_GEAR_STATUS` 557844012 / `HZ_POWER_MODE` 557844094 | 车机 HAL |
+| 里程 | `HZ_ICU_ODOMETER` 559941208 等 3 候选 → 失败回退车速积分 | 车机 HAL |
+| 电耗 | `HZ_BMS8_STATEOFENERGY` 559941213 起止差（回退 SOC×容量） | 车机 HAL |
+| 电池容量 | `INFO_EV_BATTERY_CAPACITY` 291504390（标准 INFO，Wh） | 车机 HAL |
+| 油耗 | `HZ_FUEL_CONSUMPTION_THIS` 559941221（回退油量差×`INFO_FUEL_CAPACITY`） | 车机 HAL |
+| 时间 | 系统墙钟/单调钟 | 车机系统时间 |
+
+- 电池容量优先级：手动手改 > 车机 INFO > 内置默认 40kWh；页面标注来源，可点「跟随车机」清除手动值。
+- 油耗优先级：车机本次油耗属性 >（油量起止差% × 油箱容量 L）估算；纯电版无油量属性显示「—」。
+- 电量/油耗采样：起步瞬间必读，行驶中每 5 个 tick（约 10s）读一次，避免增加 IPC。
 
 ## 4.1 v3.135 省电与里程来源（实测/定稿）
 

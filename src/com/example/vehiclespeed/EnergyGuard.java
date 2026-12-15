@@ -11,6 +11,8 @@ package com.example.vehiclespeed;
  *  - 只看 ≤8s 的相邻样本：间隔更长（进程被杀/断流）不判定，避免把正常累积当跳变。
  *
  * 归类：方向（上跳/下跳）× 场景（行驶中/充电中/驻车）。
+ * v3.136：充电状态优先取车机属性 HZ_CHARGE_STATE（1=充电中 2=已充满 → 充电场景，3=未充电），
+ *         车机未提供/值未知时才回退「SOC 趋势」推断。
  */
 public final class EnergyGuard {
 
@@ -34,6 +36,7 @@ public final class EnergyGuard {
         public long wall;
         public double soc = Double.NaN;        // %
         public double speedKmh = Double.NaN;   // km/h（NaN=未知）
+        public int chargeState = -1;           // HZ_CHARGE_STATE 车机原值（-1=未读到）
     }
 
     public static final class Event {
@@ -61,6 +64,17 @@ public final class EnergyGuard {
     private int risingStreak;
     private long flatSince;
 
+    /** 车机充电状态枚举提示：1=充电中 / 2=已充满 → 充电场景；3=未充电；其余为未知。 */
+    public static int chargeHint(int raw) {
+        if (raw == 1 || raw == 2) {
+            return 1;
+        }
+        if (raw == 3) {
+            return 0;
+        }
+        return -1;
+    }
+
     /** 新样本；若构成异常跳变返回事件，否则返回 null。 */
     public synchronized Event onSample(Sample s) {
         if (s == null || !isValidSoc(s.soc)) {
@@ -82,16 +96,25 @@ public final class EnergyGuard {
 
         double delta = s.soc - lastSoc;
         Event ev = null;
-        if (dt <= MAX_WINDOW_MS && dt >= MIN_WINDOW_MS) {
-            double rate = Math.abs(delta) / (dt / 1000.0);
-            if (Math.abs(delta) >= MIN_JUMP_PCT && rate >= RATE_LIMIT_PCT_S) {
-                ev = build(s, delta, dt, rate);
-            } else {
-                updateTrend(delta, s.mono, s.speedKmh);
+        int hint = chargeHint(s.chargeState);
+        boolean jump = dt <= MAX_WINDOW_MS && dt >= MIN_WINDOW_MS
+                && Math.abs(delta) >= MIN_JUMP_PCT
+                && Math.abs(delta) / (dt / 1000.0) >= RATE_LIMIT_PCT_S;
+        if (jump) {
+            ev = build(s, delta, dt, Math.abs(delta) / (dt / 1000.0));
+            if (hint >= 0) {
+                charging = hint == 1;
             }
         } else {
-            // 窗口过长（断流/进程被挂起）：不做跳变判定，只更新趋势与基线
-            updateTrend(delta, s.mono, s.speedKmh);
+            if (hint >= 0) {
+                // 车机直接给出充电状态：以车机为准，不再依赖 SOC 趋势推断
+                charging = hint == 1;
+                risingStreak = 0;
+                flatSince = s.mono;
+            } else {
+                // 车机未提供充电状态（或值未知）：回退 SOC 趋势推断（窗口过长时只更新趋势与基线）
+                updateTrend(delta, s.mono, s.speedKmh);
+            }
         }
         lastSoc = s.soc;
         lastMono = s.mono;
@@ -121,6 +144,8 @@ public final class EnergyGuard {
     private Event build(Sample s, double delta, long dt, double rate) {
         boolean up = delta > 0;
         boolean driving = !Double.isNaN(s.speedKmh) && s.speedKmh >= 1.0;
+        int hint = chargeHint(s.chargeState);
+        boolean chargeCtx = hint >= 0 ? hint == 1 : charging;
         Event e = new Event();
         e.wall = s.wall;
         e.socFrom = lastSoc;
@@ -132,7 +157,7 @@ public final class EnergyGuard {
             e.context = "行驶中";
             e.type = up ? T_DRIVE_UP : T_DRIVE_DOWN;
             e.label = up ? "行驶跳升" : "行驶跳水";
-        } else if (charging) {
+        } else if (chargeCtx) {
             e.context = "充电中";
             e.type = up ? T_CHARGE_UP : T_CHARGE_DOWN;
             e.label = up ? "充电跳升" : "充电掉电";
@@ -141,11 +166,13 @@ public final class EnergyGuard {
             e.type = up ? T_PARK_UP : T_PARK_DOWN;
             e.label = up ? "驻车跳升" : "驻车掉电";
         }
-        // 跳变后趋势归零，避免下一次用旧斜率误判充电态
-        if (!up) {
+        // 跳变后趋势归零，避免下一次用旧斜率误判充电态（车机已给出状态时以车机为准）
+        if (hint >= 0) {
+            charging = hint == 1;
+        } else if (!up) {
             charging = false;
-            risingStreak = 0;
         }
+        risingStreak = 0;
         flatSince = s.mono;
         return e;
     }

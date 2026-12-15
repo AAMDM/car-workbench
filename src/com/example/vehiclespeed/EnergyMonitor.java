@@ -33,6 +33,7 @@ public final class EnergyMonitor {
     private static final String LOG = "[能量] ";
     private static final long P_SOC = 559941152L;   // HZ_STATE_CHARGE
     private static final long P_SPEED = 559941197L; // HZ_SPEED_STATUS
+    private static final long P_CHARGE_STATE = 557843992L; // HZ_CHARGE_STATE 车机充电状态（v3.136）
     private static final long TICK_MS = 3_000L;
     private static final long TICK_CHARGING_MS = 2_000L;
 
@@ -46,6 +47,7 @@ public final class EnergyMonitor {
     private static EnergyGuard guard;
     private static volatile long lastSampleWall;
     private static volatile double lastSoc = Double.NaN;
+    private static volatile int lastChargeState = -1; // 车机 HZ_CHARGE_STATE 原值（-1=未读到）
     private static final List<EnergyGuard.Event> sEvents = new ArrayList<>();
 
     private EnergyMonitor() {
@@ -104,6 +106,13 @@ public final class EnergyMonitor {
         s.wall = System.currentTimeMillis();
         s.soc = readFloat(b, P_SOC);
         s.speedKmh = readFloat(b, P_SPEED);
+        int cs = readInt(b, P_CHARGE_STATE);
+        s.chargeState = cs;
+        if (cs != lastChargeState) {
+            lastChargeState = cs;
+            AppCore.log(LOG + "车机充电状态 HZ_CHARGE_STATE=" + cs
+                    + "（1=充电中,2=已充满,3=未充电，其它=未识别，将回退 SOC 趋势推断）");
+        }
         lastSampleWall = s.wall;
         if (!Double.isNaN(s.soc)) {
             lastSoc = s.soc;
@@ -234,7 +243,28 @@ public final class EnergyMonitor {
         return lastSampleWall;
     }
 
+    /** 最近一次读到的车机充电状态原值（-1=未读到）。 */
+    public static int lastChargeState() {
+        return lastChargeState;
+    }
+
     // ---------------- 属性读取 ----------------
+
+    private static int readInt(IVehicleBridge b, long prop) {
+        try {
+            JSONObject o = new JSONObject(b.getRawProp(prop, 0));
+            JSONArray i = o.optJSONArray("int32Values");
+            if (i != null && i.length() > 0) {
+                return i.optInt(0, -1);
+            }
+            JSONArray f = o.optJSONArray("floatValues");
+            if (f != null && f.length() > 0) {
+                return (int) Math.round(f.optDouble(0, -1));
+            }
+        } catch (Throwable ignore) {
+        }
+        return -1;
+    }
 
     private static double readFloat(IVehicleBridge b, long prop) {
         try {

@@ -46,7 +46,8 @@ public final class EnergyPage {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         llRoot.addView(title);
         TextView sub = text(act,
-                "监测动力电池 SOC 异常跳电（充电虚高 / 行驶跳水 / 驻车掉电），记录并弹通知告警 · 数据仅存本机",
+                "数据均来自车机属性：SOC(HZ_STATE_CHARGE)、车速(HZ_SPEED_STATUS)、充电状态(HZ_CHARGE_STATE)；"
+                        + "监测 SOC 异常跳电并告警 · 记录仅存本机",
                 12f, R.color.text_quaternary);
         sub.setLayoutParams(lpTop(4, act));
         llRoot.addView(sub);
@@ -194,6 +195,8 @@ public final class EnergyPage {
         StringBuilder sb = new StringBuilder();
         sb.append("当前 SOC：").append(Double.isNaN(soc)
                 ? "—" : String.format(Locale.US, "%.1f%%", soc));
+        int cs = EnergyMonitor.lastChargeState();
+        sb.append(" · 车机充电状态：").append(chargeStateLabel(cs));
         long t = EnergyMonitor.lastSampleWall();
         if (t > 0) {
             sb.append(" · 最近采样 ").append(fmtHms(t));
@@ -267,6 +270,22 @@ public final class EnergyPage {
         c.addView(l3);
 
         llList.addView(c);
+    }
+
+    private static String chargeStateLabel(int raw) {
+        if (raw == 1) {
+            return "1（充电中）";
+        }
+        if (raw == 2) {
+            return "2（已充满）";
+        }
+        if (raw == 3) {
+            return "3（未充电）";
+        }
+        if (raw < 0) {
+            return "—（车机未提供，按 SOC 趋势推断）";
+        }
+        return raw + "（未识别）";
     }
 
     private static String fmtThreshold() {

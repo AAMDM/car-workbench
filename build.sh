@@ -27,7 +27,7 @@ else
   VC=1
 fi
 echo "$VC" > "$VERSION_FILE"
-VNAME="3.135-energy"
+VNAME="3.136-vehicle"
 echo "versionCode=$VC versionName=$VNAME"
 
 rm -rf "$BUILD"

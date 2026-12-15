@@ -48,6 +48,14 @@ public final class TripEngine {
         public String endReason = "";        // 结束原因
         public double odoStart = Double.NaN, odoEnd = Double.NaN; // 仪表里程原始值（单位未知，仅诊断）
         public String distanceSource = "integral"; // 里程来源：odo=仪表里程 / integral=车速积分
+        // ---- 下列均来自车辆属性（v3.136 复查后补全） ----
+        public double energyStartKwh = Double.NaN, energyEndKwh = Double.NaN; // HZ_BMS8_STATEOFENERGY 剩余电量 kWh
+        public String energySource = "soc"; // bms=车机剩余电量差 / soc=SOC×容量估算
+        public double fuelLevelStart = Double.NaN, fuelLevelEnd = Double.NaN; // HZ_FUEL_LEVEL 车机油量原值
+        public double fuelConsumeThis = Double.NaN; // HZ_FUEL_CONSUMPTION_THIS 车机本次油耗原值
+        public double fuelLPer100km = Double.NaN;   // 本次油耗 L/100km（车机值或油量差×油箱容量）
+        public String fuelSource = "";              // car=车机本次油耗 / level=油量差估算 / ""=不可用
+        public double fuelTankL = Double.NaN;       // INFO_FUEL_CAPACITY 油箱容量 L
 
         // ---- 派生字段（finalizeDerived 计算，便于展示/排序） ----
         public double avgSpeedKmh;           // 全程均速 = 里程/总时长
@@ -61,10 +69,41 @@ public final class TripEngine {
             avgSpeedKmh = hours > 0 ? distanceKm / hours : 0;
             double mh = movingMs / 3_600_000.0;
             movingAvgKmh = mh > 0 ? distanceKm / mh : 0;
-            if (!Double.isNaN(socStart) && !Double.isNaN(socEnd) && capacityKwh > 0) {
+            // 电耗优先取车机剩余电量（HZ_BMS8_STATEOFENERGY）起止差；无该属性时回退 SOC×容量
+            energyKwh = Double.NaN;
+            kwhPer100km = Double.NaN;
+            boolean fromBms = false;
+            double cap = capacityKwh > 0 ? capacityKwh : 40.0;
+            if (!Double.isNaN(energyStartKwh) && !Double.isNaN(energyEndKwh) && energyStartKwh > 0) {
+                double usedBms = energyStartKwh - energyEndKwh;
+                if (usedBms > -cap * 0.1 && usedBms < cap * 2.5) {
+                    energyKwh = Math.max(0.0, usedBms);
+                    energySource = "bms";
+                    fromBms = true;
+                }
+            }
+            if (!fromBms && !Double.isNaN(socStart) && !Double.isNaN(socEnd) && capacityKwh > 0) {
                 double used = (socStart - socEnd) / 100.0 * capacityKwh;
                 energyKwh = Math.max(0.0, used);
-                kwhPer100km = distanceKm > 0.001 ? energyKwh / distanceKm * 100.0 : Double.NaN;
+                energySource = "soc";
+            }
+            if (!Double.isNaN(energyKwh) && distanceKm > 0.001) {
+                kwhPer100km = energyKwh / distanceKm * 100.0;
+            }
+            // 油耗：优先车机「本次油耗」属性；否则用车机油量差 × 车机油箱容量估算
+            fuelLPer100km = Double.NaN;
+            fuelSource = "";
+            if (!Double.isNaN(fuelConsumeThis) && fuelConsumeThis > 0 && fuelConsumeThis < 100) {
+                fuelLPer100km = fuelConsumeThis;
+                fuelSource = "car";
+            } else if (!Double.isNaN(fuelLevelStart) && !Double.isNaN(fuelLevelEnd)
+                    && fuelLevelEnd < fuelLevelStart && fuelLevelStart <= 100
+                    && distanceKm >= 0.2 && fuelTankL > 0) {
+                double usedL = (fuelLevelStart - fuelLevelEnd) / 100.0 * fuelTankL;
+                if (usedL > 0 && usedL <= fuelTankL) {
+                    fuelLPer100km = usedL / distanceKm * 100.0;
+                    fuelSource = "level";
+                }
             }
         }
 
@@ -98,6 +137,9 @@ public final class TripEngine {
         public double speedKmh = Double.NaN;
         public double soc = Double.NaN;
         public double odoRaw = Double.NaN; // 仪表里程原始读数（km/0.1km 未知，NaN=不可用）
+        public double energyKwh = Double.NaN; // HZ_BMS8_STATEOFENERGY 剩余电量 kWh（车机）
+        public double fuelLevel = Double.NaN; // HZ_FUEL_LEVEL 车机油量原值
+        public double fuelConsumeThis = Double.NaN; // HZ_FUEL_CONSUMPTION_THIS 车机本次油耗
         public int gear = -1;       // 1=P 2=R 3=N 4=D 5=S；-1=未知
         public int power = -1;      // 0=OFF 1=ACC 2=ON 3=CRANK；-1=未知
     }
@@ -124,6 +166,7 @@ public final class TripEngine {
     private long offSince = -1;
     private long restartLockUntil;
     private double capacityKwh = 40.0;
+    private double fuelTankL = Double.NaN; // 车机 INFO_FUEL_CAPACITY 油箱容量 L
 
     public synchronized int state() {
         return state;
@@ -136,6 +179,12 @@ public final class TripEngine {
     public synchronized void setCapacityKwh(double v) {
         if (v > 0) {
             capacityKwh = v;
+        }
+    }
+
+    public synchronized void setFuelTankL(double v) {
+        if (v > 0) {
+            fuelTankL = v;
         }
     }
 
@@ -167,6 +216,10 @@ public final class TripEngine {
         final double speed = isValidSpeed(s.speedKmh) ? s.speedKmh : Double.NaN;
         final double soc = isValidSoc(s.soc) ? s.soc : Double.NaN;
         final double odo = isFinite(s.odoRaw) && s.odoRaw > 0 ? s.odoRaw : Double.NaN;
+        final double energy = isFinite(s.energyKwh) && s.energyKwh >= 0 ? s.energyKwh : Double.NaN;
+        final double fuel = isFinite(s.fuelLevel) && s.fuelLevel > 0 ? s.fuelLevel : Double.NaN;
+        final double fuelC = isFinite(s.fuelConsumeThis) && s.fuelConsumeThis >= 0
+                ? s.fuelConsumeThis : Double.NaN;
         final int gear = (s.gear >= 1 && s.gear <= 5) ? s.gear : -1;
         final int power = (s.power >= 0 && s.power <= 3) ? s.power : -1;
 
@@ -183,7 +236,7 @@ public final class TripEngine {
                 startStreak = 0;
             }
             if (moving && now - movingSince >= START_HOLD_MS && now >= restartLockUntil) {
-                startTrip(speed, soc, odo, now, wall);
+                startTrip(speed, soc, odo, energy, fuel, fuelC, now, wall);
                 startStreak = 0;
                 movingSince = -1;
                 r.started = true;
@@ -209,6 +262,21 @@ public final class TripEngine {
                     trip.odoStart = odo;
                 }
                 trip.odoEnd = odo;
+            }
+            if (!Double.isNaN(energy)) {
+                if (Double.isNaN(trip.energyStartKwh)) {
+                    trip.energyStartKwh = energy;
+                }
+                trip.energyEndKwh = energy;
+            }
+            if (!Double.isNaN(fuel)) {
+                if (Double.isNaN(trip.fuelLevelStart)) {
+                    trip.fuelLevelStart = fuel;
+                }
+                trip.fuelLevelEnd = fuel;
+            }
+            if (!Double.isNaN(fuelC)) {
+                trip.fuelConsumeThis = fuelC;
             }
 
             // 1) 数据超时收尾（引擎断/属性一直读不到）
@@ -326,7 +394,8 @@ public final class TripEngine {
         return keep ? t : null;
     }
 
-    private void startTrip(double speed, double soc, double odo, long now, long wall) {
+    private void startTrip(double speed, double soc, double odo, double energy,
+                           double fuel, double fuelC, long now, long wall) {
         Trip t = new Trip();
         t.startWall = wall;
         t.endWall = wall;
@@ -339,6 +408,18 @@ public final class TripEngine {
             t.odoStart = odo;
             t.odoEnd = odo;
         }
+        if (!Double.isNaN(energy)) {
+            t.energyStartKwh = energy;
+            t.energyEndKwh = energy;
+        }
+        if (!Double.isNaN(fuel)) {
+            t.fuelLevelStart = fuel;
+            t.fuelLevelEnd = fuel;
+        }
+        if (!Double.isNaN(fuelC)) {
+            t.fuelConsumeThis = fuelC;
+        }
+        t.fuelTankL = fuelTankL;
         t.capacityKwh = capacityKwh;
         trip = t;
         state = RUNNING;

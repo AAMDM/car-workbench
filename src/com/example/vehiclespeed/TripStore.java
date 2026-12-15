@@ -27,7 +27,9 @@ public final class TripStore {
 
     private static final String PREFS = "trip";
     private static final String KEY_AUTO = "auto";
-    private static final String KEY_CAP = "cap_kwh";
+    private static final String KEY_CAP = "cap_kwh";          // 仅用户手动覆盖时写入
+    private static final String KEY_VEH_CAP = "vehicle_cap_kwh"; // 车机 INFO_EV_BATTERY_CAPACITY 读取值
+    private static final String KEY_FUEL_TANK = "fuel_tank_l";   // 车机 INFO_FUEL_CAPACITY 读取值
 
     public static final double DEFAULT_CAP_KWH = 40.0; // 哪吒 L 增程版约 40.3kWh
     public static final double MIN_CAP_KWH = 10.0;
@@ -54,15 +56,70 @@ public final class TripStore {
                 .edit().putBoolean(KEY_AUTO, on).apply();
     }
 
+    /** 手动设置的容量（无手动设置时返回默认值；用于对话框回显）。 */
     public static double capacityKwh(Context c) {
         float f = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .getFloat(KEY_CAP, (float) DEFAULT_CAP_KWH);
         return clampCap(f);
     }
 
+    /** 用户手动覆盖容量（优先级最高）。 */
     public static void setCapacityKwh(Context c, double v) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putFloat(KEY_CAP, (float) clampCap(v)).apply();
+    }
+
+    public static boolean hasManualCap(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(KEY_CAP);
+    }
+
+    public static void clearManualCap(Context c) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_CAP).apply();
+    }
+
+    /** 车机读到的电池容量（kWh，NaN=车机未提供）。 */
+    public static double vehicleCapacityKwh(Context c) {
+        float f = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_VEH_CAP, -1f);
+        return f > 0 ? clampCap(f) : Double.NaN;
+    }
+
+    public static void setVehicleCapacityKwh(Context c, double v) {
+        if (v > 0 && !Double.isNaN(v)) {
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putFloat(KEY_VEH_CAP, (float) clampCap(v)).apply();
+        }
+    }
+
+    /** 容量来源：manual=手动覆盖 / vehicle=车机读取 / default=内置默认。 */
+    public static String capacitySource(Context c) {
+        if (hasManualCap(c)) {
+            return "manual";
+        }
+        if (!Double.isNaN(vehicleCapacityKwh(c))) {
+            return "vehicle";
+        }
+        return "default";
+    }
+
+    /** 实际用于电耗估算的容量：手动 > 车机读取 > 默认 40kWh。 */
+    public static double effectiveCapacityKwh(Context c) {
+        if (hasManualCap(c)) {
+            return capacityKwh(c);
+        }
+        double v = vehicleCapacityKwh(c);
+        return Double.isNaN(v) ? DEFAULT_CAP_KWH : v;
+    }
+
+    public static double fuelTankL(Context c) {
+        float f = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_FUEL_TANK, -1f);
+        return f > 0 ? f : Double.NaN;
+    }
+
+    public static void setFuelTankL(Context c, double v) {
+        if (v > 0 && !Double.isNaN(v)) {
+            c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putFloat(KEY_FUEL_TANK, (float) v).apply();
+        }
     }
 
     public static double clampCap(double v) {
@@ -112,6 +169,29 @@ public final class TripStore {
                 o.put("odoEnd", t.odoEnd);
             }
             o.put("distanceSource", t.distanceSource == null ? "integral" : t.distanceSource);
+            if (!Double.isNaN(t.energyStartKwh)) {
+                o.put("energyStartKwh", t.energyStartKwh);
+            }
+            if (!Double.isNaN(t.energyEndKwh)) {
+                o.put("energyEndKwh", t.energyEndKwh);
+            }
+            o.put("energySource", t.energySource == null ? "soc" : t.energySource);
+            if (!Double.isNaN(t.fuelLevelStart)) {
+                o.put("fuelLevelStart", t.fuelLevelStart);
+            }
+            if (!Double.isNaN(t.fuelLevelEnd)) {
+                o.put("fuelLevelEnd", t.fuelLevelEnd);
+            }
+            if (!Double.isNaN(t.fuelConsumeThis)) {
+                o.put("fuelConsumeThis", t.fuelConsumeThis);
+            }
+            if (!Double.isNaN(t.fuelLPer100km)) {
+                o.put("fuelLPer100km", t.fuelLPer100km);
+            }
+            o.put("fuelSource", t.fuelSource == null ? "" : t.fuelSource);
+            if (!Double.isNaN(t.fuelTankL)) {
+                o.put("fuelTankL", t.fuelTankL);
+            }
         } catch (Throwable ignore) {
         }
         return o;
@@ -136,6 +216,15 @@ public final class TripStore {
         t.odoStart = o.has("odoStart") ? o.optDouble("odoStart", Double.NaN) : Double.NaN;
         t.odoEnd = o.has("odoEnd") ? o.optDouble("odoEnd", Double.NaN) : Double.NaN;
         t.distanceSource = o.optString("distanceSource", "integral");
+        t.energyStartKwh = o.has("energyStartKwh") ? o.optDouble("energyStartKwh", Double.NaN) : Double.NaN;
+        t.energyEndKwh = o.has("energyEndKwh") ? o.optDouble("energyEndKwh", Double.NaN) : Double.NaN;
+        t.energySource = o.optString("energySource", "soc");
+        t.fuelLevelStart = o.has("fuelLevelStart") ? o.optDouble("fuelLevelStart", Double.NaN) : Double.NaN;
+        t.fuelLevelEnd = o.has("fuelLevelEnd") ? o.optDouble("fuelLevelEnd", Double.NaN) : Double.NaN;
+        t.fuelConsumeThis = o.has("fuelConsumeThis") ? o.optDouble("fuelConsumeThis", Double.NaN) : Double.NaN;
+        t.fuelLPer100km = o.has("fuelLPer100km") ? o.optDouble("fuelLPer100km", Double.NaN) : Double.NaN;
+        t.fuelSource = o.optString("fuelSource", "");
+        t.fuelTankL = o.has("fuelTankL") ? o.optDouble("fuelTankL", Double.NaN) : Double.NaN;
         return t;
     }
 
