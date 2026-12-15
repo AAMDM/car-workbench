@@ -1,0 +1,354 @@
+package com.example.vehiclespeed;
+
+/**
+ * v3.134 行车行程记录：状态机与积分算法（纯 Java，无 Android 依赖，可 host JVM 单测）。
+ *
+ * 输入：采样点（单调时钟 mono / 墙钟 wall / 车速 km/h / SOC % / 档位 / 电源模式）。
+ * 输出：起程/结束事件 + 行程账本（里程/时长/速度/SOC/电耗）。
+ *
+ * 边界（对应设计方案 R1/R2）：
+ *  - 起步：车速 ≥ START_SPEED_KMH 连续 START_TICKS 个采样点，且档位≠P、电源≠OFF；
+ *  - 结束：P 档持续 END_P_MS / 电源 OFF 持续 END_OFF_MS / 车速<小于行驶下限持续 END_IDLE_MS /
+ *          连续 NO_DATA_END_MS 无有效车速 / 手动结束；
+ *  - 里程：梯形积分 (v_prev + v_cur)/2 × dt；dt 用单调时钟，夹到 ≤ DT_CLAMP_MS；
+ *  - 采样间隔 > GAP_SKIP_MS 视为断流：该段不积分、不计时、重置上一速度；
+ *  - 最短行程过滤：duration < MIN_TRIP_MS 且 distance < MIN_TRIP_KM 则丢弃。
+ */
+public final class TripEngine {
+
+    public static final int IDLE = 0;
+    public static final int RUNNING = 1;
+
+    // ---- 可审阅/可测试阈值（与设计方案定稿一致） ----
+    public static final double START_SPEED_KMH = 3.0;      // 起步阈值
+    public static final int START_TICKS = 2;               // 连续满足才起程（防抖）
+    public static final double MOVING_SPEED_KMH = 1.0;     // 计入「行驶时长」的下限
+    public static final long END_P_MS = 5_000L;            // P 档持续 5s → 结束
+    public static final long END_IDLE_MS = 180_000L;       // 静止 3 分钟 → 结束（等红灯不截断）
+    public static final long END_OFF_MS = 30_000L;         // 电源 OFF 持续 30s → 结束
+    public static final long NO_DATA_END_MS = 300_000L;    // 5 分钟无有效车速 → 自动收尾
+    public static final long GAP_SKIP_MS = 30_000L;        // 采样间隔 >30s 视为断流
+    public static final long DT_CLAMP_MS = 5_000L;         // 单次积分时长上限
+    public static final double MAX_VALID_SPEED_KMH = 250.0; // 脏数据上限
+    public static final double MIN_TRIP_KM = 0.02;         // 最短有效里程
+    public static final long MIN_TRIP_MS = 30_000L;        // 最短有效时长
+    public static final long RESTART_LOCK_MS = 5_000L;     // 结束后的起程锁定（防抖）
+
+    /** 一条行程账本。JSON 序列化在 TripStore（保持本类零依赖）。 */
+    public static final class Trip {
+        public long startWall, endWall;      // 起止时间（墙钟 ms）
+        public long durationMs, movingMs;    // 总时长 / 行驶时长（单调时钟累计）
+        public double distanceKm;            // 里程（速度积分，估算）
+        public double maxSpeedKmh;           // 最高车速
+        public double socStart = Double.NaN, socEnd = Double.NaN; // SOC 起止 %
+        public double capacityKwh;           // 计算电耗时采用的电池容量
+        public String endReason = "";        // 结束原因
+
+        // ---- 派生字段（finalizeDerived 计算，便于展示/排序） ----
+        public double avgSpeedKmh;           // 全程均速 = 里程/总时长
+        public double movingAvgKmh;          // 行驶均速 = 里程/行驶时长
+        public double energyKwh = Double.NaN;     // 电耗 kWh（估算）
+        public double kwhPer100km = Double.NaN;   // 百公里电耗
+
+        /** 计算派生统计（幂等；不会改 startWall/endWall 之外的时间字段） */
+        public void finalizeDerived() {
+            double hours = durationMs / 3_600_000.0;
+            avgSpeedKmh = hours > 0 ? distanceKm / hours : 0;
+            double mh = movingMs / 3_600_000.0;
+            movingAvgKmh = mh > 0 ? distanceKm / mh : 0;
+            if (!Double.isNaN(socStart) && !Double.isNaN(socEnd) && capacityKwh > 0) {
+                double used = (socStart - socEnd) / 100.0 * capacityKwh;
+                energyKwh = Math.max(0.0, used);
+                kwhPer100km = distanceKm > 0.001 ? energyKwh / distanceKm * 100.0 : Double.NaN;
+            }
+        }
+
+        public Trip copy() {
+            Trip c = new Trip();
+            c.startWall = startWall;
+            c.endWall = endWall;
+            c.durationMs = durationMs;
+            c.movingMs = movingMs;
+            c.distanceKm = distanceKm;
+            c.maxSpeedKmh = maxSpeedKmh;
+            c.socStart = socStart;
+            c.socEnd = socEnd;
+            c.capacityKwh = capacityKwh;
+            c.endReason = endReason;
+            c.avgSpeedKmh = avgSpeedKmh;
+            c.movingAvgKmh = movingAvgKmh;
+            c.energyKwh = energyKwh;
+            c.kwhPer100km = kwhPer100km;
+            return c;
+        }
+    }
+
+    /** 一个采样点（由 TripRecorder 从车辆属性读取后填充；NaN/-1 表示无效/未知）。 */
+    public static final class Sample {
+        public long mono;           // SystemClock.elapsedRealtime()
+        public long wall;           // System.currentTimeMillis()
+        public double speedKmh = Double.NaN;
+        public double soc = Double.NaN;
+        public int gear = -1;       // 1=P 2=R 3=N 4=D 5=S；-1=未知
+        public int power = -1;      // 0=OFF 1=ACC 2=ON 3=CRANK；-1=未知
+    }
+
+    /** onSample 的返回事件。 */
+    public static final class Result {
+        public boolean started;
+        public boolean ended;
+        public Trip trip;           // ended 且行程有效时非空；过短被丢弃时为 null
+    }
+
+    // ---- 状态 ----
+    private int state = IDLE;
+    private Trip trip;
+    private double prevSpeedKmh = Double.NaN;
+    private long lastMono;
+    private long lastWall;
+    private long lastValidMono;
+    private long lastValidWall;
+    private int startStreak;
+    private long pSince = -1;
+    private long idleSince = -1;
+    private long offSince = -1;
+    private long restartLockUntil;
+    private double capacityKwh = 40.0;
+
+    public synchronized int state() {
+        return state;
+    }
+
+    public synchronized boolean isRunning() {
+        return state == RUNNING;
+    }
+
+    public synchronized void setCapacityKwh(double v) {
+        if (v > 0) {
+            capacityKwh = v;
+        }
+    }
+
+    public synchronized long lastSampleWall() {
+        return lastWall;
+    }
+
+    /** 当前行程的只读副本（含实时派生统计），未在记录时返回 null。 */
+    public synchronized Trip currentSnapshot() {
+        if (trip == null) {
+            return null;
+        }
+        Trip c = trip.copy();
+        c.finalizeDerived();
+        return c;
+    }
+
+    /**
+     * 处理一个采样点。
+     * state==IDLE 时评估起步；RUNNING 时更新 SOC、评估结束条件、做积分。
+     */
+    public synchronized Result onSample(Sample s) {
+        Result r = new Result();
+        if (s == null) {
+            return r;
+        }
+        final long now = s.mono;
+        final long wall = s.wall;
+        final double speed = isValidSpeed(s.speedKmh) ? s.speedKmh : Double.NaN;
+        final double soc = isValidSoc(s.soc) ? s.soc : Double.NaN;
+        final int gear = (s.gear >= 1 && s.gear <= 5) ? s.gear : -1;
+        final int power = (s.power >= 0 && s.power <= 3) ? s.power : -1;
+
+        if (state == IDLE) {
+            boolean moving = !Double.isNaN(speed) && speed >= START_SPEED_KMH
+                    && gear != 1 && power != 0;
+            if (moving) {
+                startStreak++;
+            } else {
+                startStreak = 0;
+            }
+            if (startStreak >= START_TICKS && now >= restartLockUntil) {
+                startTrip(speed, soc, now, wall);
+                startStreak = 0;
+                r.started = true;
+            } else {
+                return r;
+            }
+        }
+
+        if (state == RUNNING) {
+            // 有效样本打点（供数据超时判定与收尾时间）
+            if (!Double.isNaN(speed)) {
+                lastValidMono = now;
+                lastValidWall = wall;
+            }
+            if (!Double.isNaN(soc)) {
+                if (Double.isNaN(trip.socStart)) {
+                    trip.socStart = soc;
+                }
+                trip.socEnd = soc;
+            }
+
+            // 1) 数据超时收尾（引擎断/属性一直读不到）
+            if (now - lastValidMono >= NO_DATA_END_MS) {
+                r.ended = true;
+                r.trip = finish("数据超时(5分钟无有效车速)", lastValidWall, now);
+                return r;
+            }
+
+            // 2) 结束条件（P 档 / 下电 / 长时间静止）
+            if (gear == 1) {
+                if (pSince < 0) {
+                    pSince = now;
+                }
+            } else {
+                pSince = -1;
+            }
+            if (power == 0) {
+                if (offSince < 0) {
+                    offSince = now;
+                }
+            } else {
+                offSince = -1;
+            }
+            if (!Double.isNaN(speed) && speed < MOVING_SPEED_KMH) {
+                if (idleSince < 0) {
+                    idleSince = now;
+                }
+            } else {
+                idleSince = -1;
+            }
+            String reason = null;
+            if (pSince > 0 && now - pSince >= END_P_MS) {
+                reason = "P档驻车";
+            } else if (offSince > 0 && now - offSince >= END_OFF_MS) {
+                reason = "车辆下电";
+            } else if (idleSince > 0 && now - idleSince >= END_IDLE_MS) {
+                reason = "静止超时(3分钟)";
+            }
+            if (reason != null) {
+                r.ended = true;
+                r.trip = finish(reason, wall, now);
+                return r;
+            }
+
+            // 3) 积分（里程/时长/最高速）
+            long dt = now - lastMono;
+            if (dt > 0) {
+                if (dt <= GAP_SKIP_MS) {
+                    long dtEff = Math.min(dt, DT_CLAMP_MS);
+                    trip.durationMs += dtEff;
+                    if (!Double.isNaN(speed)) {
+                        if (speed >= MOVING_SPEED_KMH) {
+                            trip.movingMs += dtEff;
+                        }
+                        double prev = Double.isNaN(prevSpeedKmh) ? speed : prevSpeedKmh;
+                        trip.distanceKm += (prev + speed) / 2.0 * (dtEff / 3_600_000.0);
+                        if (speed > trip.maxSpeedKmh) {
+                            trip.maxSpeedKmh = speed;
+                        }
+                        prevSpeedKmh = speed;
+                    }
+                } else {
+                    // 断流：该段不积分、不计时，仅把上一速度对齐到当前
+                    prevSpeedKmh = Double.isNaN(speed) ? Double.NaN : speed;
+                }
+            }
+            lastMono = now;
+            lastWall = wall;
+        }
+        return r;
+    }
+
+    /** 手动结束当前行程（返回 null=未在记录或行程过短被丢弃）。 */
+    public synchronized Trip forceEnd(long nowMono, long nowWall) {
+        if (state != RUNNING || trip == null) {
+            return null;
+        }
+        return finish("手动结束", nowWall, nowMono);
+    }
+
+    /** 从持久化现场恢复进行中的行程（进程重启/被杀后）。 */
+    public synchronized void restore(Trip t, long lastMono, long lastWall) {
+        if (t == null) {
+            return;
+        }
+        trip = t;
+        state = RUNNING;
+        prevSpeedKmh = Double.NaN;
+        this.lastMono = lastMono;
+        this.lastWall = lastWall;
+        this.lastValidMono = lastMono;
+        this.lastValidWall = lastWall;
+        startStreak = 0;
+        pSince = -1;
+        idleSince = -1;
+        offSince = -1;
+        restartLockUntil = 0;
+        if (t.capacityKwh <= 0) {
+            t.capacityKwh = capacityKwh;
+        }
+    }
+
+    /** 过期现场收尾：按最后采样时间结束并返回可保存的行程（过短返回 null）。 */
+    public static Trip staleFinalize(Trip t, long endWall) {
+        if (t == null) {
+            return null;
+        }
+        t.endWall = endWall;
+        if (t.endReason == null || t.endReason.isEmpty()) {
+            t.endReason = "上次运行中断，自动收尾";
+        }
+        t.finalizeDerived();
+        boolean keep = t.durationMs >= MIN_TRIP_MS || t.distanceKm >= MIN_TRIP_KM;
+        return keep ? t : null;
+    }
+
+    private void startTrip(double speed, double soc, long now, long wall) {
+        Trip t = new Trip();
+        t.startWall = wall;
+        t.endWall = wall;
+        t.maxSpeedKmh = !Double.isNaN(speed) ? speed : 0;
+        if (!Double.isNaN(soc)) {
+            t.socStart = soc;
+            t.socEnd = soc;
+        }
+        t.capacityKwh = capacityKwh;
+        trip = t;
+        state = RUNNING;
+        lastMono = now;
+        lastWall = wall;
+        lastValidMono = now;
+        lastValidWall = wall;
+        prevSpeedKmh = Double.isNaN(speed) ? Double.NaN : speed;
+        pSince = -1;
+        idleSince = -1;
+        offSince = -1;
+    }
+
+    private Trip finish(String reason, long endWall, long nowMono) {
+        Trip t = trip;
+        t.endWall = endWall;
+        t.endReason = reason;
+        t.finalizeDerived();
+        boolean keep = t.durationMs >= MIN_TRIP_MS || t.distanceKm >= MIN_TRIP_KM;
+        state = IDLE;
+        trip = null;
+        prevSpeedKmh = Double.NaN;
+        startStreak = 0;
+        pSince = -1;
+        idleSince = -1;
+        offSince = -1;
+        restartLockUntil = nowMono + RESTART_LOCK_MS;
+        return keep ? t : null;
+    }
+
+    private static boolean isValidSpeed(double v) {
+        return !Double.isNaN(v) && !Double.isInfinite(v)
+                && v >= 0 && v <= MAX_VALID_SPEED_KMH;
+    }
+
+    private static boolean isValidSoc(double v) {
+        return !Double.isNaN(v) && !Double.isInfinite(v) && v >= 0 && v <= 100;
+    }
+}

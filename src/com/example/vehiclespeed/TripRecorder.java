@@ -1,0 +1,349 @@
+package com.example.vehiclespeed;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * v3.134 行车行程记录：采样调度与生命周期（App 进程级，与 Activity 生死无关）。
+ *
+ * 接入方式与 GearLink / DcPStop 同款：AppCore.init 调用 init()（幂等），
+ * 由 SentryService 常驻前台服务撑住进程存活；开机 BootReceiver 拉起 MainActivity
+ * 后自动恢复采样与未完成行程。
+ *
+ * 边界（对应设计方案 R2/R3/R4）：
+ *  - 独立 HandlerThread 采样（不占 AppCore.exe 单线程）；行驶 1s / 空闲 2s；
+ *    自动记录关闭且无进行中行程时不采样（零 IPC）；
+ *  - 只用现有通道 AppCore.bridge.getRawProp 读 4 个属性，不改 AIDL / EngineMain；
+ *  - 不订阅事件（订阅只有变化沿，且需改 AppCore.eventCb 分发链）；
+ *  - 每 5s + 状态变化写一次 trip_active.json；启动时恢复或收尾。
+ */
+public final class TripRecorder {
+
+    private static final String LOG = "[行程] ";
+
+    // 车辆属性 ID（PropCatalog：HZ_SPEED_STATUS / HZ_STATE_CHARGE / HZ_GEAR_STATUS / HZ_POWER_MODE）
+    private static final long P_SPEED = 559941197L;
+    private static final long P_SOC = 559941152L;
+    private static final long P_GEAR = 557844012L;
+    private static final long P_POWER = 557844094L;
+
+    private static final long TICK_RUNNING_MS = 1_000L;
+    private static final long TICK_IDLE_MS = 2_000L;
+    private static final long SNAPSHOT_MS = 5_000L;
+    private static final long RESTORE_MAX_GAP_MS = 10 * 60 * 1000L;
+
+    private static volatile boolean started;
+    private static Context appCtx;
+    private static HandlerThread thread;
+    private static Handler handler;
+    private static TripEngine engine;
+    private static long lastSnapshotMono;
+    private static final List<TripEngine.Trip> sTrips = new ArrayList<>();
+
+    private TripRecorder() {
+    }
+
+    /** 进程级启动（AppCore.init 调用；幂等）。 */
+    public static synchronized void init(Context c) {
+        if (started) {
+            return;
+        }
+        appCtx = c.getApplicationContext();
+        engine = new TripEngine();
+        engine.setCapacityKwh(TripStore.capacityKwh(appCtx));
+        synchronized (sTrips) {
+            sTrips.clear();
+            sTrips.addAll(TripStore.loadTrips(appCtx));
+        }
+        restoreActive();
+        started = true;
+        thread = new HandlerThread("trip-sampler");
+        thread.setDaemon(true);
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        handler.postDelayed(sTick, 800L);
+        AppCore.log(LOG + "已启动（自动记录=" + (TripStore.autoEnabled(appCtx) ? "开" : "关")
+                + "，历史 " + sTrips.size() + " 条）");
+    }
+
+    // ---------------- 采样循环 ----------------
+
+    private static final Runnable sTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                tickOnce();
+            } catch (Throwable t) {
+                AppCore.log(LOG + "采样异常: " + t.getMessage());
+            }
+            final Handler h = handler;
+            if (h != null) {
+                h.postDelayed(this, (engine != null && engine.isRunning())
+                        ? TICK_RUNNING_MS : TICK_IDLE_MS);
+            }
+        }
+    };
+
+    private static void tickOnce() {
+        if (engine == null || appCtx == null) {
+            return;
+        }
+        boolean auto = TripStore.autoEnabled(appCtx);
+        boolean running = engine.isRunning();
+        if (!auto && !running) {
+            return; // 自动记录关闭且无进行中行程：不采样（零 IPC）
+        }
+        TripEngine.Sample s = new TripEngine.Sample();
+        s.mono = SystemClock.elapsedRealtime();
+        s.wall = System.currentTimeMillis();
+        IVehicleBridge b = AppCore.bridge;
+        if (b != null) {
+            s.speedKmh = readFloat(b, P_SPEED);
+            s.soc = readFloat(b, P_SOC);
+            s.gear = readInt(b, P_GEAR);
+            s.power = readInt(b, P_POWER);
+        }
+        engine.setCapacityKwh(TripStore.capacityKwh(appCtx));
+        TripEngine.Result r = engine.onSample(s);
+        if (r.started) {
+            AppCore.log(LOG + "开始记录（车速 " + fmt1(s.speedKmh) + " km/h）");
+            snapshotNow();
+        }
+        if (r.ended) {
+            if (r.trip != null) {
+                TripStore.append(appCtx, r.trip);
+                cacheAdd(r.trip);
+                AppCore.log(LOG + "行程结束[" + r.trip.endReason + "]：" + fmt2(r.trip.distanceKm)
+                        + " km · " + fmtDur(r.trip.durationMs) + " · 均速 "
+                        + fmt1(r.trip.avgSpeedKmh) + " km/h");
+            } else {
+                AppCore.log(LOG + "行程过短已忽略");
+            }
+            TripStore.clearActive(appCtx);
+            lastSnapshotMono = 0;
+        } else if (engine.isRunning()) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - lastSnapshotMono >= SNAPSHOT_MS) {
+                snapshotNow();
+            }
+        }
+    }
+
+    // ---------------- 属性读取 ----------------
+
+    private static double readFloat(IVehicleBridge b, long prop) {
+        try {
+            JSONObject o = new JSONObject(b.getRawProp(prop, 0));
+            JSONArray f = o.optJSONArray("floatValues");
+            if (f != null && f.length() > 0) {
+                return f.optDouble(0, Double.NaN);
+            }
+            JSONArray i = o.optJSONArray("int32Values");
+            if (i != null && i.length() > 0) {
+                return i.optInt(0, Integer.MIN_VALUE);
+            }
+        } catch (Throwable ignore) {
+        }
+        return Double.NaN;
+    }
+
+    private static int readInt(IVehicleBridge b, long prop) {
+        try {
+            JSONObject o = new JSONObject(b.getRawProp(prop, 0));
+            JSONArray i = o.optJSONArray("int32Values");
+            if (i != null && i.length() > 0) {
+                return i.optInt(0, -1);
+            }
+            JSONArray f = o.optJSONArray("floatValues");
+            if (f != null && f.length() > 0) {
+                return (int) Math.round(f.optDouble(0, -1));
+            }
+        } catch (Throwable ignore) {
+        }
+        return -1;
+    }
+
+    // ---------------- 现场快照 / 崩溃恢复 ----------------
+
+    private static void snapshotNow() {
+        try {
+            TripEngine.Trip t = engine.currentSnapshot();
+            if (t == null) {
+                return;
+            }
+            TripStore.saveActive(appCtx, t, engine.lastSampleWall());
+            lastSnapshotMono = SystemClock.elapsedRealtime();
+        } catch (Throwable ignore) {
+        }
+    }
+
+    private static void restoreActive() {
+        try {
+            JSONObject o = TripStore.loadActive(appCtx);
+            if (o == null) {
+                return;
+            }
+            TripEngine.Trip t = TripStore.fromJson(o);
+            long lastWall = o.optLong("lastWall", t.endWall);
+            long nowWall = System.currentTimeMillis();
+            long gap = nowWall - lastWall;
+            if (gap >= -60_000L && gap <= RESTORE_MAX_GAP_MS) {
+                long lastMono = SystemClock.elapsedRealtime() - Math.max(0L, gap);
+                engine.restore(t, lastMono, lastWall);
+                AppCore.log(LOG + "恢复未完成行程（已 " + fmt2(t.distanceKm) + " km）");
+            } else {
+                TripEngine.Trip done = TripEngine.staleFinalize(t, lastWall);
+                if (done != null) {
+                    TripStore.append(appCtx, done);
+                    cacheAdd(done);
+                    AppCore.log(LOG + "上次中断的行程已收尾：" + fmt2(done.distanceKm) + " km");
+                }
+                TripStore.clearActive(appCtx);
+            }
+        } catch (Throwable t) {
+            AppCore.log(LOG + "恢复现场失败: " + t.getMessage());
+        }
+    }
+
+    // ---------------- 对外接口（TripPage 调用） ----------------
+
+    public static boolean isRunning() {
+        return engine != null && engine.isRunning();
+    }
+
+    /** 当前进行中行程的快照（含实时派生统计），未在记录时返回 null。 */
+    public static TripEngine.Trip currentTrip() {
+        return engine == null ? null : engine.currentSnapshot();
+    }
+
+    /** 历史行程副本（内存缓存，最新在前）。 */
+    public static List<TripEngine.Trip> tripsSnapshot() {
+        synchronized (sTrips) {
+            return new ArrayList<>(sTrips);
+        }
+    }
+
+    public static void setAutoEnabled(Context c, boolean on) {
+        TripStore.setAutoEnabled(c, on);
+        AppCore.log(LOG + "自动记录已" + (on ? "开启" : "关闭"));
+        if (!on) {
+            // 关闭自动记录时把进行中的行程结束并保存
+            final Handler h = handler;
+            if (h != null) {
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        doForceEnd();
+                    }
+                });
+            }
+        }
+    }
+
+    /** 手动结束当前行程（切到采样线程串行执行，避免与 tick 并发）。 */
+    public static void forceEnd(Context c) {
+        final Handler h = handler;
+        if (h != null) {
+            h.post(new Runnable() {
+                @Override
+                public void run() {
+                    doForceEnd();
+                }
+            });
+        }
+    }
+
+    private static void doForceEnd() {
+        if (engine == null || appCtx == null || !engine.isRunning()) {
+            return;
+        }
+        long nowMono = SystemClock.elapsedRealtime();
+        long nowWall = System.currentTimeMillis();
+        TripEngine.Trip t = engine.forceEnd(nowMono, nowWall);
+        if (t != null) {
+            TripStore.append(appCtx, t);
+            cacheAdd(t);
+            AppCore.log(LOG + "行程结束[" + t.endReason + "]：" + fmt2(t.distanceKm)
+                    + " km · " + fmtDur(t.durationMs));
+        } else {
+            AppCore.log(LOG + "行程过短已忽略");
+        }
+        TripStore.clearActive(appCtx);
+        lastSnapshotMono = 0;
+    }
+
+    public static void deleteTrip(Context c, long startWall) {
+        TripStore.delete(c.getApplicationContext(), startWall);
+        synchronized (sTrips) {
+            for (int i = sTrips.size() - 1; i >= 0; i--) {
+                if (sTrips.get(i).startWall == startWall) {
+                    sTrips.remove(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    public static void clearTrips(Context c) {
+        TripStore.clearTrips(c.getApplicationContext());
+        synchronized (sTrips) {
+            sTrips.clear();
+        }
+    }
+
+    public static void setCapacityKwh(Context c, double v) {
+        double cv = TripStore.clampCap(v);
+        TripStore.setCapacityKwh(c, cv);
+        if (engine != null) {
+            engine.setCapacityKwh(cv);
+        }
+        AppCore.log(LOG + "电池容量设为 " + cv + " kWh");
+    }
+
+    // ---------------- 工具 ----------------
+
+    private static void cacheAdd(TripEngine.Trip t) {
+        if (t == null) {
+            return;
+        }
+        synchronized (sTrips) {
+            sTrips.add(t);
+            Collections.sort(sTrips, (x, y) -> Long.compare(y.startWall, x.startWall));
+            while (sTrips.size() > TripStore.MAX_TRIPS) {
+                sTrips.remove(sTrips.size() - 1);
+            }
+        }
+    }
+
+    private static String fmt1(double v) {
+        return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.1f", v);
+    }
+
+    private static String fmt2(double v) {
+        return Double.isNaN(v) ? "—" : String.format(Locale.US, "%.2f", v);
+    }
+
+    private static String fmtDur(long ms) {
+        long sec = Math.max(0L, ms / 1000);
+        long h = sec / 3600;
+        long m = (sec % 3600) / 60;
+        long s = sec % 60;
+        if (h > 0) {
+            return h + "小时" + m + "分";
+        }
+        if (m > 0) {
+            return m + "分" + (s < 10 ? "0" : "") + s + "秒";
+        }
+        return s + "秒";
+    }
+}
