@@ -11,8 +11,16 @@ package com.example.vehiclespeed;
  *  - 只看 ≤8s 的相邻样本：间隔更长（进程被杀/断流）不判定，避免把正常累积当跳变。
  *
  * 归类：方向（上跳/下跳）× 场景（行驶中/充电中/驻车）。
- * v3.136：充电状态优先取车机属性 HZ_CHARGE_STATE（1=充电中 2=已充满 → 充电场景，3=未充电），
- *         车机未提供/值未知时才回退「SOC 趋势」推断。
+ *
+ * v3.137 审核修正（重要）：
+ *  1) 车机 HZ_CHARGE_STATE 的枚举语义在项目内**没有任何文档依据**（HIDL 表只有常量、无注释，
+ *     PropCatalog 未收录）。v3.136 曾按「1=充电中 2=已充满 3=未充电」直接采信并覆盖趋势推断，
+ *     一旦实车枚举不同就会把充电误判为未充电（或反之），且会连带改变采样频率。
+ *     现改为：**SOC 趋势推断为主，车机值仅在两者一致时作为佐证**；不一致时按趋势判定，
+ *     并在事件里标注分歧（chargeStateConflict=true）供实车标定。
+ *  2) 充电末段（SOC ≥ 97%）的 SOC 上跳是 BMS 主动降流+校准的正常行为，不是故障，
+ *     原实现会把「98%→100%」必然报成异常。现增加末段白名单：充电场景下高 SOC 的上跳不告警。
+ *  3) 增加同类事件冷却（60s），避免连续跳水时重复弹通知、堆重复记录。
  */
 public final class EnergyGuard {
 
@@ -22,6 +30,10 @@ public final class EnergyGuard {
     public static final long MAX_WINDOW_MS = 8_000L;    // 判定窗口上限（更长的间隔不判“瞬间”）
     public static final long MIN_WINDOW_MS = 500L;      // 判定窗口下限（过短视为重复读）
     public static final long FLAT_CHARGING_OFF_MS = 180_000L; // 长时间不涨视为已停充
+    /** v3.137 充电末段白名单：充电场景下 SOC ≥ 该值的上跳视为 BMS 末段校准，不告警 */
+    public static final double CHARGE_TAIL_SOC_PCT = 97.0;
+    /** v3.137 同类事件冷却：同一类型在冷却期内不重复产生（避免连跳重复告警） */
+    public static final long ALERT_COOLDOWN_MS = 60_000L;
 
     // ---- 事件类型 ----
     public static final String T_CHARGE_UP = "charge_up";
@@ -36,7 +48,11 @@ public final class EnergyGuard {
         public long wall;
         public double soc = Double.NaN;        // %
         public double speedKmh = Double.NaN;   // km/h（NaN=未知）
-        public int chargeState = -1;           // HZ_CHARGE_STATE 车机原值（-1=未读到）
+        /**
+         * HZ_CHARGE_STATE 车机原值（-1=未读到）。
+         * 枚举语义无文档依据，v3.137 起仅作佐证，不单独采信。
+         */
+        public int chargeState = -1;
     }
 
     public static final class Event {
@@ -48,6 +64,12 @@ public final class EnergyGuard {
         public double deltaPct;   // socTo - socFrom（带符号）
         public long windowMs;
         public double ratePctPerSec; // |delta| / 秒
+        /** v3.137：车机 HZ_CHARGE_STATE 原值（-1=未读到），仅供实车标定 */
+        public int chargeStateRaw = -1;
+        /** v3.137：车机充电状态与 SOC 趋势推断是否分歧（true 时提示人工核对枚举语义） */
+        public boolean chargeStateConflict;
+        /** v3.137：因冷却期被抑制的连续同类事件计数（>0 说明之前有被压制的重复事件） */
+        public int suppressedBefore;
 
         public String brief() {
             return label + " " + fmtPct(socFrom) + " → " + fmtPct(socTo)
@@ -63,8 +85,15 @@ public final class EnergyGuard {
     private boolean charging;
     private int risingStreak;
     private long flatSince;
+    /** v3.137 各类型上次事件时间（mono），用于冷却 */
+    private final java.util.HashMap<String, Long> lastEventMono = new java.util.HashMap<>();
+    /** v3.137 冷却期内被抑制的同类事件计数 */
+    private final java.util.HashMap<String, Integer> suppressed = new java.util.HashMap<>();
 
-    /** 车机充电状态枚举提示：1=充电中 / 2=已充满 → 充电场景；3=未充电；其余为未知。 */
+    /**
+     * 车机充电状态枚举提示（v3.137：语义无文档依据，仅作佐证）。
+     * 按「1=充电中 2=已充满 → 充电场景；3=未充电」解读，实车若不同以事件里的原值为准。
+     */
     public static int chargeHint(int raw) {
         if (raw == 1 || raw == 2) {
             return 1;
@@ -96,25 +125,14 @@ public final class EnergyGuard {
 
         double delta = s.soc - lastSoc;
         Event ev = null;
-        int hint = chargeHint(s.chargeState);
         boolean jump = dt <= MAX_WINDOW_MS && dt >= MIN_WINDOW_MS
                 && Math.abs(delta) >= MIN_JUMP_PCT
                 && Math.abs(delta) / (dt / 1000.0) >= RATE_LIMIT_PCT_S;
         if (jump) {
             ev = build(s, delta, dt, Math.abs(delta) / (dt / 1000.0));
-            if (hint >= 0) {
-                charging = hint == 1;
-            }
         } else {
-            if (hint >= 0) {
-                // 车机直接给出充电状态：以车机为准，不再依赖 SOC 趋势推断
-                charging = hint == 1;
-                risingStreak = 0;
-                flatSince = s.mono;
-            } else {
-                // 车机未提供充电状态（或值未知）：回退 SOC 趋势推断（窗口过长时只更新趋势与基线）
-                updateTrend(delta, s.mono, s.speedKmh);
-            }
+            // v3.137：趋势推断始终执行（不再被车机值短路），车机值只在 build/一致性校验里作佐证
+            updateTrend(delta, s.mono, s.speedKmh);
         }
         lastSoc = s.soc;
         lastMono = s.mono;
@@ -122,9 +140,18 @@ public final class EnergyGuard {
         return ev;
     }
 
-    /** 当前是否推断为充电中（UI 展示用） */
+    /** 当前是否推断为充电中（UI 展示用；v3.137 起以 SOC 趋势为主） */
     public synchronized boolean charging() {
         return charging;
+    }
+
+    /** v3.137：车机充电状态与趋势推断是否分歧（供 UI 提示人工标定）。 */
+    public synchronized boolean chargeStateConflict(int raw) {
+        int hint = chargeHint(raw);
+        if (hint < 0) {
+            return false;
+        }
+        return (hint == 1) != charging;
     }
 
     public synchronized double lastSoc() {
@@ -139,13 +166,26 @@ public final class EnergyGuard {
         charging = false;
         risingStreak = 0;
         flatSince = 0;
+        lastEventMono.clear();
+        suppressed.clear();
     }
 
+    /**
+     * 构造事件。返回 null 表示该跳变被抑制（末段白名单 / 冷却期）。
+     * v3.137：场景一律按「行驶 > SOC 趋势充电态」判定，车机值仅记录与标注分歧。
+     */
     private Event build(Sample s, double delta, long dt, double rate) {
         boolean up = delta > 0;
         boolean driving = !Double.isNaN(s.speedKmh) && s.speedKmh >= 1.0;
-        int hint = chargeHint(s.chargeState);
-        boolean chargeCtx = hint >= 0 ? hint == 1 : charging;
+        // 场景以趋势推断为准（行驶优先），不再让未验证的车机枚举覆盖
+        boolean chargeCtx = !driving && charging;
+
+        // v3.137 末段白名单：充电场景下高 SOC 上跳 = BMS 末段校准，正常现象不告警
+        if (chargeCtx && up && Math.max(s.soc, lastSoc) >= CHARGE_TAIL_SOC_PCT) {
+            flatSince = s.mono;
+            return null;
+        }
+
         Event e = new Event();
         e.wall = s.wall;
         e.socFrom = lastSoc;
@@ -153,6 +193,8 @@ public final class EnergyGuard {
         e.deltaPct = delta;
         e.windowMs = dt;
         e.ratePctPerSec = rate;
+        e.chargeStateRaw = s.chargeState;
+        e.chargeStateConflict = chargeStateConflict(s.chargeState);
         if (driving) {
             e.context = "行驶中";
             e.type = up ? T_DRIVE_UP : T_DRIVE_DOWN;
@@ -166,10 +208,22 @@ public final class EnergyGuard {
             e.type = up ? T_PARK_UP : T_PARK_DOWN;
             e.label = up ? "驻车跳升" : "驻车掉电";
         }
-        // 跳变后趋势归零，避免下一次用旧斜率误判充电态（车机已给出状态时以车机为准）
-        if (hint >= 0) {
-            charging = hint == 1;
-        } else if (!up) {
+
+        // v3.137 冷却：同类事件 60s 内不重复（连跳只报第一次，避免通知轰炸）
+        Long last = lastEventMono.get(e.type);
+        if (last != null && s.mono - last < ALERT_COOLDOWN_MS) {
+            int n = suppressed.containsKey(e.type) ? suppressed.get(e.type) : 0;
+            suppressed.put(e.type, n + 1);
+            risingStreak = 0;
+            flatSince = s.mono;
+            return null;
+        }
+        Integer sup = suppressed.remove(e.type);
+        e.suppressedBefore = sup == null ? 0 : sup;
+        lastEventMono.put(e.type, s.mono);
+
+        // 跳变后趋势归零，避免下一次用旧斜率误判充电态
+        if (!up) {
             charging = false;
         }
         risingStreak = 0;

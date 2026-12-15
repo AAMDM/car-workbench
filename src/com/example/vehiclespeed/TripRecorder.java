@@ -52,10 +52,11 @@ public final class TripRecorder {
     private static final long ODO_REPROBE_MS = 600_000L;
 
     // 仪表里程候选（hidl-src VehicleProperty 中的 ODO 类属性，按优先级探测；-1=不可用缓存）
+    // v3.137 审核修正：移除 HZ_ICU_TRIP(559941266)——小计里程可被用户手动清零，
+    // 行车途中清零会让起止差变成错误正值，代码的 raw>0 检查挡不住这种情况。
     private static final long[] ODO_CANDIDATES = {
             559941208L, // HZ_ICU_ODOMETER 仪表总里程
-            559941211L, // HZ_BDCS7_ODOMETER
-            559941266L  // HZ_ICU_TRIP 小计里程
+            559941211L  // HZ_BDCS7_ODOMETER
     };
     private static final long SNAPSHOT_MS = 5_000L;
     private static final long RESTORE_MAX_GAP_MS = 10 * 60 * 1000L;
@@ -128,6 +129,9 @@ public final class TripRecorder {
         if (!auto && !running) {
             return; // 自动记录关闭且无进行中行程：不采样（零 IPC）
         }
+        // v3.137：收尾判定（engine 即将结束行程）时强制补读一次电量/油耗，
+        // 否则最后一次读可能是 10s 前的值，起止差有偏差。
+        boolean ending = running && engine.isAboutToEnd();
         TripEngine.Sample s = new TripEngine.Sample();
         s.mono = SystemClock.elapsedRealtime();
         s.wall = System.currentTimeMillis();
@@ -152,8 +156,9 @@ public final class TripRecorder {
             if (running || nearStart) {
                 s.soc = readFloat(b, P_SOC);
                 s.odoRaw = readOdo(b);
-                // 电量/油耗：起步瞬间必读（nearStart），行驶中每 ~10s 读一次（省 IPC，起止差精度足够）
-                if (nearStart || sTickCount % EXTRA_READ_EVERY == 0) {
+                // 电量/油耗：起步瞬间(nearStart)与收尾瞬间(ending)必读，
+                // 行驶中每 ~10s 读一次（省 IPC）。v3.137 修正了原实现起止可能漏读的问题。
+                if (nearStart || ending || sTickCount % EXTRA_READ_EVERY == 0) {
                     s.energyKwh = readFloat(b, P_ENERGY_KWH);
                     s.fuelLevel = readFloat(b, P_FUEL_LEVEL);
                     s.fuelConsumeThis = readFloat(b, P_FUEL_CONSUME);

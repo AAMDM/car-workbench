@@ -53,6 +53,10 @@ public final class EnergyStore {
             o.put("deltaPct", e.deltaPct);
             o.put("windowMs", e.windowMs);
             o.put("ratePctPerSec", e.ratePctPerSec);
+            // v3.137：车机充电状态原值与分歧标记（供实车标定枚举语义）
+            o.put("chargeStateRaw", e.chargeStateRaw);
+            o.put("chargeStateConflict", e.chargeStateConflict);
+            o.put("suppressedBefore", e.suppressedBefore);
         } catch (Throwable ignore) {
         }
         return o;
@@ -69,6 +73,9 @@ public final class EnergyStore {
         e.deltaPct = o.optDouble("deltaPct", 0);
         e.windowMs = o.optLong("windowMs", 0L);
         e.ratePctPerSec = o.optDouble("ratePctPerSec", 0);
+        e.chargeStateRaw = o.optInt("chargeStateRaw", -1);
+        e.chargeStateConflict = o.optBoolean("chargeStateConflict", false);
+        e.suppressedBefore = o.optInt("suppressedBefore", 0);
         return e;
     }
 

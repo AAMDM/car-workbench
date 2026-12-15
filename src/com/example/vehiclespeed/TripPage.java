@@ -89,10 +89,10 @@ public final class TripPage {
         c1.addView(btnCap);
 
         TextView hint = text(act,
-                "数据来源：车速/SOC/档位/电源/里程(ODO)/剩余电量/油量/油耗均通过车辆属性接口"
-                        + "（getRawProp）从车机读取；平均车速 = 里程 ÷ 时长；"
-                        + "电耗优先取车机剩余电量差，无则按 SOC 变化 × 车机电池容量估算；"
-                        + "轨迹不采集（车辆属性无经纬度）。",
+                "数据来源：车速/SOC/档位/电源通过车辆属性接口（getRawProp）从车机读取（已验证）；"
+                        + "里程(ODO)/剩余电量/油量/油耗/电池容量为车机属性，但单位与枚举语义"
+                        + "在项目文档中无依据，页面显示原始值供核对，未验证前以估算兜底；"
+                        + "平均车速 = 里程 ÷ 时长；轨迹不采集（车辆属性无经纬度）。",
                 11f, R.color.text_quaternary);
         hint.setLayoutParams(lpTop(8, act));
         c1.addView(hint);
@@ -378,15 +378,19 @@ public final class TripPage {
                 : String.format(Locale.US, "%.2f kWh（%s）", t.energyKwh,
                 Double.isNaN(t.kwhPer100km) ? "—" : String.format(Locale.US, "%.1f kWh/100km", t.kwhPer100km));
         String energySrc = Double.isNaN(t.energyKwh) ? ""
-                : ("bms".equals(t.energySource) ? " · 车机剩余电量差" : " · SOC×容量估算");
+                : ("bms".equals(t.energySource) ? " · 车机剩余电量差（单位待实车标定）" : " · SOC×容量估算");
         StringBuilder sb = new StringBuilder();
         sb.append("开始：").append(fmtFull(t.startWall)).append('\n');
         sb.append("结束：").append(fmtFull(t.endWall)).append('\n');
         sb.append("时长：").append(dur(t.durationMs))
                 .append("（其中行驶 ").append(dur(t.movingMs)).append("）\n");
         sb.append("里程：").append(f2(t.distanceKm)).append(" km（")
-                .append("odo".equals(t.distanceSource) ? "仪表 ODO 里程" : "车速积分估算")
+                .append("odo".equals(t.distanceSource) ? "仪表 ODO 里程（单位已按量级校验）" : "车速积分估算")
                 .append("）\n");
+        if (!Double.isNaN(t.odoStart) && !Double.isNaN(t.odoEnd)) {
+            sb.append("ODO 原值：").append(f2(t.odoStart)).append(" → ").append(f2(t.odoEnd))
+                    .append("（单位未标注，仅供核对）\n");
+        }
         sb.append("速度：均速 ").append(f1(t.avgSpeedKmh))
                 .append(" · 行驶均速 ").append(f1(t.movingAvgKmh))
                 .append(" · 最高 ").append(f1(t.maxSpeedKmh)).append(" km/h\n");
@@ -398,15 +402,16 @@ public final class TripPage {
         sb.append('\n');
         String fuel;
         if (!Double.isNaN(t.fuelLPer100km) && "car".equals(t.fuelSource)) {
-            fuel = String.format(Locale.US, "%.1f L/100km（车机 HZ_FUEL_CONSUMPTION_THIS）", t.fuelLPer100km);
+            fuel = String.format(Locale.US, "原值 %.2f（HZ_FUEL_CONSUMPTION_THIS，单位待标定，暂按 L/100km）",
+                    t.fuelLPer100km);
         } else if (!Double.isNaN(t.fuelLPer100km) && "level".equals(t.fuelSource)) {
-            fuel = String.format(Locale.US, "%.1f L/100km（车机油量差 × 油箱 %.0f L 估算）",
+            fuel = String.format(Locale.US, "%.1f L/100km（车机油量差 × 油箱 %.0f L 估算，油量单位待标定）",
                     t.fuelLPer100km, t.fuelTankL);
         } else if (!Double.isNaN(t.fuelLevelStart) && !Double.isNaN(t.fuelLevelEnd)) {
-            fuel = String.format(Locale.US, "车机油量 %.1f → %.1f（原值，未提供本次油耗）",
+            fuel = String.format(Locale.US, "车机油量原值 %.1f → %.1f（HZ_FUEL_LEVEL，单位待标定）",
                     t.fuelLevelStart, t.fuelLevelEnd);
         } else {
-            fuel = "—（车机未提供油量属性，纯电车型无油耗）";
+            fuel = "—（车机未读到油量属性，纯电车型无油耗）";
         }
         sb.append("油耗：").append(fuel).append('\n');
         sb.append("轨迹：不采集（车辆属性无经纬度）\n");

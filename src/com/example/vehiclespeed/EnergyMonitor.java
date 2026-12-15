@@ -84,6 +84,7 @@ public final class EnergyMonitor {
             }
             final Handler h = handler;
             if (h != null) {
+                // v3.137：采样频率仅由 SOC 趋势推断的充电态决定（不再受未验证枚举影响）
                 long next = (guard != null && guard.charging()) ? TICK_CHARGING_MS : TICK_MS;
                 h.postDelayed(this, next);
             }
@@ -106,12 +107,17 @@ public final class EnergyMonitor {
         s.wall = System.currentTimeMillis();
         s.soc = readFloat(b, P_SOC);
         s.speedKmh = readFloat(b, P_SPEED);
+        // v3.137：HZ_CHARGE_STATE 枚举语义无文档依据，仅作佐证（不再驱动采样频率与场景判定）
         int cs = readInt(b, P_CHARGE_STATE);
         s.chargeState = cs;
         if (cs != lastChargeState) {
             lastChargeState = cs;
-            AppCore.log(LOG + "车机充电状态 HZ_CHARGE_STATE=" + cs
-                    + "（1=充电中,2=已充满,3=未充电，其它=未识别，将回退 SOC 趋势推断）");
+            AppCore.log(LOG + "车机 HZ_CHARGE_STATE 原值=" + cs
+                    + "（枚举语义未验证，仅作佐证；场景判定以 SOC 趋势为主）");
+        }
+        if (guard.chargeStateConflict(cs)) {
+            AppCore.log(LOG + "注意：车机充电状态(" + cs + ")与 SOC 趋势推断("
+                    + (guard.charging() ? "充电中" : "未充电") + ")分歧，请核对枚举语义");
         }
         lastSampleWall = s.wall;
         if (!Double.isNaN(s.soc)) {
@@ -134,8 +140,12 @@ public final class EnergyMonitor {
         String msg = ev.label + " " + String.format(Locale.US, "%.0f%% → %.0f%%", ev.socFrom, ev.socTo)
                 + String.format(Locale.US, "（%+.1f%% / %.1fs，%.2f%%/s）",
                 ev.deltaPct, ev.windowMs / 1000.0, ev.ratePctPerSec);
-        AppCore.log(LOG + "异常 " + msg + " [" + ev.context + "]");
-        notifyAlert(msg);
+        if (ev.suppressedBefore > 0) {
+            msg += "（此前 " + ev.suppressedBefore + " 次同类跳变在冷却期内未重复告警）";
+        }
+        AppCore.log(LOG + "异常 " + msg + " [" + ev.context + "]"
+                + (ev.chargeStateConflict ? " · 车机充电状态分歧(原值=" + ev.chargeStateRaw + ")" : ""));
+        notifyAlert(msg, ev);
     }
 
     // ---------------- 告警通知 ----------------
@@ -152,7 +162,7 @@ public final class EnergyMonitor {
         }
     }
 
-    private static void notifyAlert(String msg) {
+    private static void notifyAlert(String msg, EnergyGuard.Event ev) {
         try {
             Context c = appCtx;
             if (c == null) {
@@ -171,6 +181,7 @@ public final class EnergyMonitor {
                     .setContentTitle("动力电池 SOC 异常跳变")
                     .setContentText(msg)
                     .setStyle(new Notification.BigTextStyle().bigText(msg
+                            + "\n场景：" + ev.context
                             + "\n可能为 BMS 校准/虚电跳变或电池异常，请留意后续续航表现。"))
                     .setAutoCancel(true)
                     .setContentIntent(pi)

@@ -33,9 +33,10 @@ public final class TripEngine {
     public static final double MIN_TRIP_KM = 0.02;         // 最短有效里程
     public static final long MIN_TRIP_MS = 30_000L;        // 最短有效时长
     public static final long RESTART_LOCK_MS = 5_000L;     // 结束后的起程锁定（防抖）
-    public static final double MIN_ODO_CHECK_KM = 0.1;     // ODO 交叉校验最小里程（过短不做单位判定）
-    /** ODO 原始值可能的单位换算（1=km, 10=0.1km, 100=0.01km, 1000=m），与积分里程比对后择一 */
-    private static final double[] ODO_SCALES = {1, 10, 100, 1000};
+    public static final double MIN_ODO_CHECK_KM = 0.1;     // ODO 校验最小里程（过短不做单位判定）
+    /** v3.137：ODO 里程必须落在积分里程的 [0.8, 1.25] 倍内才采信，否则回退积分 */
+    public static final double ODO_RATIO_MIN = 0.8;
+    public static final double ODO_RATIO_MAX = 1.25;
 
     /** 一条行程账本。JSON 序列化在 TripStore（保持本类零依赖）。 */
     public static final class Trip {
@@ -77,14 +78,16 @@ public final class TripEngine {
             if (!Double.isNaN(energyStartKwh) && !Double.isNaN(energyEndKwh) && energyStartKwh > 0) {
                 double usedBms = energyStartKwh - energyEndKwh;
                 if (usedBms > -cap * 0.1 && usedBms < cap * 2.5) {
-                    energyKwh = Math.max(0.0, usedBms);
+                    // v3.137：保留符号（净回充为负），不再 Math.max(0,..) 压成 0，
+                    // 否则下坡回收/边充边走的信息会丢失。
+                    energyKwh = usedBms;
                     energySource = "bms";
                     fromBms = true;
                 }
             }
             if (!fromBms && !Double.isNaN(socStart) && !Double.isNaN(socEnd) && capacityKwh > 0) {
-                double used = (socStart - socEnd) / 100.0 * capacityKwh;
-                energyKwh = Math.max(0.0, used);
+                // v3.137：同上，保留符号
+                energyKwh = (socStart - socEnd) / 100.0 * capacityKwh;
                 energySource = "soc";
             }
             if (!Double.isNaN(energyKwh) && distanceKm > 0.001) {
@@ -170,6 +173,23 @@ public final class TripEngine {
 
     public synchronized int state() {
         return state;
+    }
+
+    /**
+     * v3.137：本次采样是否即将触发结束（供 TripRecorder 在收尾前强制补读电量/油耗）。
+     * 判定条件与 onSample 的结束分支一致，但不产生副作用。
+     */
+    public synchronized boolean isAboutToEnd() {
+        if (trip == null) {
+            return false;
+        }
+        long now = lastMono;
+        if (now - lastValidMono >= NO_DATA_END_MS) {
+            return true;
+        }
+        return (pSince > 0 && now - pSince >= END_P_MS)
+                || (offSince > 0 && now - offSince >= END_OFF_MS)
+                || (idleSince > 0 && now - idleSince >= END_IDLE_MS);
     }
 
     public synchronized boolean isRunning() {
@@ -452,9 +472,18 @@ public final class TripEngine {
     }
 
     /**
-     * 仪表 ODO 里程交叉校验：有 ODO 起止值时，按可能的单位换算（km/0.1km/0.01km/m）
-     * 与速度积分里程比对，最接近且在容差内的那个视为真实里程（source=odo），
-     * 否则保留积分结果（source=integral）。里程过短（<0.1km）不做判定，避免舍入误导。
+     * v3.137 审核修正：仪表 ODO 里程单位判定。
+     *
+     * 原实现（v3.135）用「4 种可能单位分别除，与车速积分里程比对取最接近」来定单位，
+     * 这是循环论证——车速积分本身就是待验证的估算值，用它当基准去校准 ODO，
+     * 且 4 个 scale 跨 3 个数量级，短行程下几乎总能匹配到"接近"的那个，算法基本不会失败。
+     *
+     * 现改为**保守判定**：只有当某个单位假设下的 ODO 里程与车速积分里程**足够接近**
+     * （比值落在 [0.8, 1.25]，即偏差 ≤25%）时才采信 ODO；任何假设都不满足时
+     * 一律回退车速积分（distanceSource=integral），绝不猜测。
+     * 这样 ODO 的价值是"在积分已大致正确时提供更准的绝对值"，而不是"给错误积分背书"。
+     *
+     * HZ_ICU_TRIP（小计里程）可被用户清零，已从候选中移除（见 TripRecorder）。
      */
     static void resolveOdo(Trip t) {
         if (t == null || Double.isNaN(t.odoStart) || Double.isNaN(t.odoEnd)) {
@@ -462,23 +491,33 @@ public final class TripEngine {
         }
         double raw = t.odoEnd - t.odoStart;
         double integral = t.distanceKm;
+        // 行程中 ODO 被清零/回退：raw 非正，不能用
         if (!(raw > 0) || !(integral >= MIN_ODO_CHECK_KM)) {
             return;
         }
-        double best = -1;
-        double bestDiff = Double.MAX_VALUE;
-        for (double scale : ODO_SCALES) {
-            double cand = raw / scale;
-            double diff = Math.abs(cand - integral);
-            if (diff < bestDiff) {
-                bestDiff = diff;
-                best = cand;
+        // 候选单位（km / 0.1km / 0.01km / m）。总里程绝对值做量级预筛：
+        // 整车总里程合理区间 0.01km ~ 100 万 km，超出则该单位假设不成立。
+        double abs = Math.max(Math.abs(t.odoEnd), Math.abs(t.odoStart));
+        double[] scales = {1, 10, 100, 1000};
+        for (double scale : scales) {
+            double c = raw / scale;
+            if (c <= 0 || c > 1_000_000) {
+                continue;
             }
-        }
-        if (best > 0 && bestDiff <= Math.max(0.30 * integral, 0.08)) {
-            t.distanceKm = best;
+            // 起点绝对值也要在该单位下合理（总里程不可能只有几公里或几百万公里）
+            double absKm = abs / scale;
+            if (absKm < 0.01 || absKm > 1_000_000) {
+                continue;
+            }
+            // 关键：必须与积分里程足够接近（±25%），否则说明单位假设存疑 → 不采信
+            if (c < integral * ODO_RATIO_MIN || c > integral * ODO_RATIO_MAX) {
+                continue;
+            }
+            t.distanceKm = c;
             t.distanceSource = "odo";
+            return;
         }
+        // 没有任何单位假设通过 → 保守保留车速积分
     }
 
     private static boolean isFinite(double v) {

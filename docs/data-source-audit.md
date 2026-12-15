@@ -60,3 +60,128 @@
 
 1. 车机是否实现 `INFO_EV_BATTERY_CAPACITY` / `INFO_FUEL_CAPACITY` 两个标准 INFO 属性（部分定制 VHAL 不暴露）。读不到时页面会显示「默认/手动」，日志有「车机未提供」记录。
 2. `HZ_CHARGE_STATE` 的枚举是否与标准一致（本实现按 1=充电中、2=已充满、3=未充电 解读）。若实车枚举不同，能量页会显示原值，日志也有记录，届时按实际值改 `EnergyGuard.chargeHint()` 一行即可。
+
+
+---
+
+## v3.137 审核复查（修正 v3.136 的过度断言）
+
+### 一、属性注释查找结果
+
+对仓库全部文档与代码做了穷尽查找（README.md / AGENTS.md / docs/ / PropCatalog / 上游调用点 / git 历史）：
+
+| 属性 | 依据 | 结论 |
+|---|---|---|
+| `HZ_SPEED_STATUS` 559941197 | PropCatalog「车速状态」`isFloat=true`；BlindPage/SentryPage 既有用法 | ✅ float km/h，已验证 |
+| `HZ_STATE_CHARGE` 559941152 | PropCatalog「动力电池SOC」`isFloat=true`；SentryPage 既有用法 | ✅ float %，已验证 |
+| `HZ_GEAR_STATUS` 557844012 | PropCatalog 枚举「0=维持,1=P,2=R,3=N,4=D,5=S」；GearLink/DcPStop | ✅ 已验证 |
+| `HZ_POWER_MODE` 557844094 | PropCatalog 枚举「0=OFF,1=ACC,2=ON,3=CRANK」 | ✅ 已验证 |
+| `HZ_BMS8_STATEOFENERGY` 559941213 | PropCatalog「能量状态」`isFloat=true`；EngineCtl 上游按 `%.1f kWh` 格式化显示 | ✅ float kWh，**上游已实测** |
+| `INFO_EV_BATTERY_CAPACITY` 291504390 | AOSP 标准属性，单位 Wh | ✅ 标准可依 |
+| `INFO_FUEL_CAPACITY` 291504388 | AOSP 标准属性，单位 mL | ✅ 标准可依 |
+| `HZ_ICU_ODOMETER` 559941208 | **无任何注释**，仅 HIDL 常量 | ⚠️ 单位未知 |
+| `HZ_BDCS7_ODOMETER` 559941211 | **无任何注释** | ⚠️ 单位未知 |
+| `HZ_ICU_TRIP` 559941266 | **无任何注释**，名称暗示小计里程 | ⚠️ 可被清零，已移除 |
+| `HZ_FUEL_LEVEL` 559941122 | **无任何注释**，PropCatalog 未收录 | ⚠️ 单位未知 |
+| `HZ_FUEL_CONSUMPTION_THIS` 559941221 | **无任何注释**，PropCatalog 未收录 | ⚠️ 单位/语义未知 |
+| `HZ_CHARGE_STATE` 557843992 | **无任何注释**，PropCatalog 未收录 | ⚠️ 枚举未知 |
+| `HZ_CHARGE_CONNECT_STATUS` 557843990 | **无任何注释** | ⚠️ 未使用 |
+| `HZ_BATTERY_CURRENT` / `HZ_BATTERY_VOLTAGE` / `HZ_AVERAGE_POWER` | **无任何注释**，代码中完全未使用 | ⚠️ 待接入 |
+
+**重要限制**：这些 HZ_* 属性的 ID 类型位是 `0x21xxxxxx`/`0x11xxxxxx`，**不属于 AOSP 标准类型编码**
+（标准 FLOAT=`0x60000000`、INT32=`0x40000000`）。而引擎侧 `RealVehicleHal.getRawProp`
+**只输出 `int32Values` 和 `floatValues`，不透传 `int64Values`**。
+若属性在车机上实际是 INT64/BYTES 类型，`readFloat` 会静默返回 NaN，
+且**无法从现象区分"车机没这个属性"和"通道丢了这个类型"**。
+
+### 二、v3.136 过度断言的修正
+
+v3.136 报告称"数据全部来自车机"，其中 3 项实际上依赖未验证假设。本次修正：
+
+1. **充电状态**：v3.136 按「1=充电中 2=已充满 3=未充电」直接采信并覆盖 SOC 趋势推断。
+   现改为 **SOC 趋势为主、车机值仅作佐证**；不一致时按趋势判定并在事件中标 `chargeStateConflict=true`，
+   页面与日志显示原值供标定。采样频率也只由趋势决定。
+2. **ODO 单位**：v3.135 用「与车速积分取最接近」定单位，属循环论证（积分本身是待验证的估算值，
+   4 个 scale 跨 3 个数量级几乎总能匹配）。现改为**保守判定**：仅当某单位假设下 ODO 里程
+   落在积分里程的 [0.8, 1.25] 倍内才采信，否则一律回退积分，绝不猜测。
+3. **`HZ_ICU_TRIP` 已从 ODO 候选移除**：小计里程可被用户清零，行车途中清零会产生错误正值。
+4. **起止补读**：电量/油耗原只在 `nearStart || tick%5==0` 读，收尾时最后值可能滞后 10s。
+   现新增 `TripEngine.isAboutToEnd()`，收尾 tick 强制补读。
+5. **电耗保留符号**：原 `Math.max(0, ...)` 把净回充压成 0，丢失能量回收信息；现保留负值。
+
+### 三、能量模块误报修正
+
+- **充电末段白名单**：`CHARGE_TAIL_SOC_PCT = 97.0`。充电场景下 SOC ≥97% 的上跳是
+  BMS 主动降流+校准的正常行为，原实现会把「98%→100%」必然报成异常。
+- **同类事件冷却**：`ALERT_COOLDOWN_MS = 60_000`。SOC 连续跳水时原实现会连续弹多次通知、
+  堆多条重复记录；现 60s 内同类只报一次，事件带 `suppressedBefore` 记录被抑制次数。
+
+### 四、验证
+
+- `TripEngine` host 单测 **116 断言全过**（新增 ODO 单位判定 4 场景、电耗符号 2 场景）
+- `EnergyGuard` host 单测 **51 断言全过**（新增末段白名单、车机状态仅作佐证、冷却 3 组场景；
+  并改写了 v3.136 断言"车机枚举覆盖趋势"的 7 条错误测试）
+- 单测已入库 `test/`（附 `test/README.md` 运行说明），此前仅存在于临时目录
+- 全量 `javac` 0 error
+
+---
+
+## v3.137 审核复查（修正 v3.136 的过度断言）
+
+### 一、属性注释查找结果
+
+对仓库全部文档与代码做了穷尽查找（README.md / AGENTS.md / docs/ / PropCatalog / 上游调用点 / git 历史）：
+
+| 属性 | 依据 | 结论 |
+|---|---|---|
+| `HZ_SPEED_STATUS` 559941197 | PropCatalog「车速状态」`isFloat=true`；BlindPage/SentryPage 既有用法 | float km/h，已验证 |
+| `HZ_STATE_CHARGE` 559941152 | PropCatalog「动力电池SOC」`isFloat=true`；SentryPage 既有用法 | float %，已验证 |
+| `HZ_GEAR_STATUS` 557844012 | PropCatalog 枚举「0=维持,1=P,2=R,3=N,4=D,5=S」；GearLink/DcPStop | 已验证 |
+| `HZ_POWER_MODE` 557844094 | PropCatalog 枚举「0=OFF,1=ACC,2=ON,3=CRANK」 | 已验证 |
+| `HZ_BMS8_STATEOFENERGY` 559941213 | PropCatalog「能量状态」`isFloat=true`；EngineCtl 上游按 `%.1f kWh` 格式化显示 | float kWh，**上游已实测** |
+| `INFO_EV_BATTERY_CAPACITY` 291504390 | AOSP 标准属性，单位 Wh | 标准可依 |
+| `INFO_FUEL_CAPACITY` 291504388 | AOSP 标准属性，单位 mL | 标准可依 |
+| `HZ_ICU_ODOMETER` 559941208 | **无任何注释**，仅 HIDL 常量 | 单位未知 |
+| `HZ_BDCS7_ODOMETER` 559941211 | **无任何注释** | 单位未知 |
+| `HZ_ICU_TRIP` 559941266 | **无任何注释**，名称暗示小计里程 | 可被清零，已移除 |
+| `HZ_FUEL_LEVEL` 559941122 | **无任何注释**，PropCatalog 未收录 | 单位未知 |
+| `HZ_FUEL_CONSUMPTION_THIS` 559941221 | **无任何注释**，PropCatalog 未收录 | 单位/语义未知 |
+| `HZ_CHARGE_STATE` 557843992 | **无任何注释**，PropCatalog 未收录 | 枚举未知 |
+| `HZ_CHARGE_CONNECT_STATUS` 557843990 | **无任何注释** | 未使用 |
+| `HZ_BATTERY_CURRENT` / `HZ_BATTERY_VOLTAGE` / `HZ_AVERAGE_POWER` | **无任何注释**，代码中完全未使用 | 待接入 |
+
+**重要限制**：这些 HZ_* 属性的 ID 类型位是 `0x21xxxxxx`/`0x11xxxxxx`，**不属于 AOSP 标准类型编码**
+（标准 FLOAT=`0x60000000`、INT32=`0x40000000`）。而引擎侧 `RealVehicleHal.getRawProp`
+**只输出 `int32Values` 和 `floatValues`，不透传 `int64Values`**。
+若属性在车机上实际是 INT64/BYTES 类型，`readFloat` 会静默返回 NaN，
+且**无法从现象区分「车机没这个属性」和「通道丢了这个类型」**。
+
+### 二、v3.136 过度断言的修正
+
+v3.136 报告称「数据全部来自车机」，其中 3 项实际上依赖未验证假设。本次修正：
+
+1. **充电状态**：v3.136 按「1=充电中 2=已充满 3=未充电」直接采信并覆盖 SOC 趋势推断。
+   现改为 **SOC 趋势为主、车机值仅作佐证**；不一致时按趋势判定并在事件中标 `chargeStateConflict=true`，
+   页面与日志显示原值供标定。采样频率也只由趋势决定。
+2. **ODO 单位**：v3.135 用「与车速积分取最接近」定单位，属循环论证（积分本身是待验证的估算值，
+   4 个 scale 跨 3 个数量级几乎总能匹配）。现改为**保守判定**：仅当某单位假设下 ODO 里程
+   落在积分里程的 [0.8, 1.25] 倍内才采信，否则一律回退积分，绝不猜测。
+3. **`HZ_ICU_TRIP` 已从 ODO 候选移除**：小计里程可被用户清零，行车途中清零会产生错误正值。
+4. **起止补读**：电量/油耗原只在 `nearStart || tick%5==0` 读，收尾时最后值可能滞后 10s。
+   现新增 `TripEngine.isAboutToEnd()`，收尾 tick 强制补读。
+5. **电耗保留符号**：原 `Math.max(0, ...)` 把净回充压成 0，丢失能量回收信息；现保留负值。
+
+### 三、能量模块误报修正
+
+- **充电末段白名单**：`CHARGE_TAIL_SOC_PCT = 97.0`。充电场景下 SOC >= 97% 的上跳是
+  BMS 主动降流+校准的正常行为，原实现会把「98%→100%」必然报成异常。
+- **同类事件冷却**：`ALERT_COOLDOWN_MS = 60_000`。SOC 连续跳水时原实现会连续弹多次通知、
+  堆多条重复记录；现 60s 内同类只报一次，事件带 `suppressedBefore` 记录被抑制次数。
+
+### 四、验证
+
+- `TripEngine` host 单测 **116 断言全过**（新增 ODO 单位判定 4 场景、电耗符号 2 场景）
+- `EnergyGuard` host 单测 **51 断言全过**（新增末段白名单、车机状态仅作佐证、冷却 3 组场景；
+  并改写了 v3.136 断言「车机枚举覆盖趋势」的 7 条错误测试）
+- 单测已入库 `test/`（附 `test/README.md` 运行说明），此前仅存在于临时目录
+- 全量 `javac` 0 error

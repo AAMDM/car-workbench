@@ -1,6 +1,6 @@
 # 行车行程记录模块（feat/trip-log）
 
-> 版本：v3.136-vehicle（v3.134 行程基底 → v3.135 降频/ODO → v3.136 全量车机数据源复查） ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log` → `feat/energy-guard`
+> 版本：v3.137-audit（v3.134 基底 → v3.135 降频/ODO → v3.136 数据源复查 → v3.137 审核修正） ｜ 基线：main@9cb6c2f(v3.133) + fix(upstream) 80a3aac ｜ 分支：`feat/trip-log` → `feat/energy-guard`
 
 ## 1. 模块目标
 
@@ -66,6 +66,10 @@ TripPage     ← UI：状态卡 + 开关/结束/容量/清空 + 累计卡 + 历�
 | 时间 | 系统墙钟/单调钟 | 车机系统时间 |
 
 - 电池容量优先级：手动手改 > 车机 INFO > 内置默认 40kWh；页面标注来源，可点「跟随车机」清除手动值。
+- **v3.137 审核修正**：`HZ_FUEL_LEVEL` / `HZ_FUEL_CONSUMPTION_THIS` / `HZ_ICU_ODOMETER` 等属性
+  在仓库内**无任何注释**（HIDL 表只有常量），单位与枚举语义未验证。页面改为显示**原始值**并标注
+  「单位待实车标定」，不再断言为 L/100km。已验证的只有：`HZ_BMS8_STATEOFENERGY`（上游 EngineCtl
+  按 `%.1f kWh` 显示，实测 kWh）与两个 AOSP 标准 INFO 属性（Wh / mL）。
 - 油耗优先级：车机本次油耗属性 >（油量起止差% × 油箱容量 L）估算；纯电版无油量属性显示「—」。
 - 电量/油耗采样：起步瞬间必读，行驶中每 5 个 tick（约 10s）读一次，避免增加 IPC。
 
@@ -75,10 +79,12 @@ TripPage     ← UI：状态卡 + 开关/结束/容量/清空 + 累计卡 + 历�
   驻车只读 车速+档位+电源（3 次 IPC/4s），比 v3.134 的 4 次 IPC/1s 常驻降低 65%~80%。
   起步判定改时间窗（车速≥3 持续 2s，不再依赖 tick 数），对任意采样周期稳定。
 - 平均车速 = 里程 ÷ 时长（`Trip.avgSpeedKmh = distanceKm / durationMs`，本来就是除出来的，不是对车速取平均）。
-- 里程：车机 HIDL 有 ODO 类属性（HZ_ICU_ODOMETER / HZ_BDCS7_ODOMETER / HZ_ICU_TRIP），v3.135 起
-  TripRecorder 自动探测并读取原始值；TripEngine 结束前用「速度积分」与「ODO 差值」交叉校验，
-  自动识别单位（km / 0.1km / 0.01km / m），一致则里程取 ODO（`distanceSource=odo`），
-  无 ODO 或两者严重不符（>30%）时回退积分（`distanceSource=integral`）。
+- 里程：车机 HIDL 有 ODO 类属性（HZ_ICU_ODOMETER / HZ_BDCS7_ODOMETER），v3.135 起
+  TripRecorder 自动探测并读取原始值。**v3.137 审核修正**：原「4 种单位与积分取最接近」属循环论证
+  （积分本身是待验证估算值，且几乎总能匹配到某个 scale），现改为保守判定——
+  仅当某单位假设下 ODO 里程落在积分里程的 [0.8, 1.25] 倍内才采信（`distanceSource=odo`），
+  否则一律回退车速积分（`integral`），绝不猜测。`HZ_ICU_TRIP`（小计里程可被清零）已从候选移除。
+  页面详情显示 ODO 起止原值供核对。
 
 ## 5. 状态机与积分定稿参数
 

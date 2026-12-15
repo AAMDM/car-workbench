@@ -196,7 +196,7 @@ public final class EnergyPage {
         sb.append("当前 SOC：").append(Double.isNaN(soc)
                 ? "—" : String.format(Locale.US, "%.1f%%", soc));
         int cs = EnergyMonitor.lastChargeState();
-        sb.append(" · 车机充电状态：").append(chargeStateLabel(cs));
+        sb.append(" · 车机 HZ_CHARGE_STATE 原值：").append(chargeStateLabel(cs));
         long t = EnergyMonitor.lastSampleWall();
         if (t > 0) {
             sb.append(" · 最近采样 ").append(fmtHms(t));
@@ -207,7 +207,10 @@ public final class EnergyPage {
         } else if (!on) {
             sb.append("已关闭监测（不采样、不告警），点击「监测：关」重新开启。");
         } else {
-            sb.append("异常跳变会立即写入记录并弹出系统通知。");
+            sb.append("异常跳变会立即写入记录并弹出系统通知（同类 60 秒内不重复告警）；")
+                    .append("充电末段 SOC≥")
+                    .append(String.format(Locale.US, "%.0f", EnergyGuard.CHARGE_TAIL_SOC_PCT))
+                    .append("% 的上跳视为 BMS 校准，不告警。");
         }
         tvLive.setText(sb.toString());
     }
@@ -264,28 +267,31 @@ public final class EnergyPage {
         l2.setLayoutParams(lpTop(3, act));
         c.addView(l2);
 
-        TextView l3 = text(act, "场景：" + (e.context == null || e.context.isEmpty() ? "—" : e.context)
-                + " · 速率阈 " + fmtThreshold(), 12f, R.color.text_tertiary);
+        StringBuilder ctx = new StringBuilder("场景：")
+                .append(e.context == null || e.context.isEmpty() ? "—" : e.context)
+                .append(" · 速率阈 ").append(fmtThreshold());
+        if (e.chargeStateRaw >= 0) {
+            ctx.append(" · 车机充电状态原值 ").append(e.chargeStateRaw);
+            if (e.chargeStateConflict) {
+                ctx.append("（与趋势推断分歧）");
+            }
+        }
+        if (e.suppressedBefore > 0) {
+            ctx.append(" · 此前冷却期内抑制 ").append(e.suppressedBefore).append(" 次");
+        }
+        TextView l3 = text(act, ctx.toString(), 12f, R.color.text_tertiary);
         l3.setLayoutParams(lpTop(3, act));
         c.addView(l3);
 
         llList.addView(c);
     }
 
+    /** v3.137：仅显示原值与"未验证"提示，不再断言枚举含义。 */
     private static String chargeStateLabel(int raw) {
-        if (raw == 1) {
-            return "1（充电中）";
-        }
-        if (raw == 2) {
-            return "2（已充满）";
-        }
-        if (raw == 3) {
-            return "3（未充电）";
-        }
         if (raw < 0) {
-            return "—（车机未提供，按 SOC 趋势推断）";
+            return "—（车机未提供）";
         }
-        return raw + "（未识别）";
+        return raw + "（枚举语义未验证，仅作佐证）";
     }
 
     private static String fmtThreshold() {
