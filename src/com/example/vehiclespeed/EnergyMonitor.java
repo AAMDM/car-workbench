@@ -1,0 +1,254 @@
+package com.example.vehiclespeed;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * v3.135 能量流异常监测：独立采样线程 + 告警（进程级，与 Activity 生死无关）。
+ *
+ * 接入方式与 TripRecorder 同款：AppCore.init() 调 init()（幂等）。
+ *  - 采样：独立 HandlerThread("energy-guard")，常态 3s；检测到充电中 2s（跳变更密）。
+ *    只读 SOC + 车速两个现有属性（getRawProp），不改 AIDL/引擎/工作流；
+ *  - 判定：委托 EnergyGuard（纯 Java，可单测）；
+ *  - 告警：写 energy_events.json + App 日志 + 系统通知（高优先级，点通知进 App）；
+ *  - 关闭监测开关后零采样（零 IPC）。
+ */
+public final class EnergyMonitor {
+
+    private static final String LOG = "[能量] ";
+    private static final long P_SOC = 559941152L;   // HZ_STATE_CHARGE
+    private static final long P_SPEED = 559941197L; // HZ_SPEED_STATUS
+    private static final long TICK_MS = 3_000L;
+    private static final long TICK_CHARGING_MS = 2_000L;
+
+    private static final String CH_ID = "energy_alert";
+    private static final int NOTI_ID = 0x454E; // "EN"
+
+    private static volatile boolean started;
+    private static Context appCtx;
+    private static HandlerThread thread;
+    private static Handler handler;
+    private static EnergyGuard guard;
+    private static volatile long lastSampleWall;
+    private static volatile double lastSoc = Double.NaN;
+    private static final List<EnergyGuard.Event> sEvents = new ArrayList<>();
+
+    private EnergyMonitor() {
+    }
+
+    public static synchronized void init(Context c) {
+        if (started) {
+            return;
+        }
+        appCtx = c.getApplicationContext();
+        guard = new EnergyGuard();
+        synchronized (sEvents) {
+            sEvents.clear();
+            sEvents.addAll(EnergyStore.load(appCtx));
+        }
+        ensureChannel(appCtx);
+        started = true;
+        thread = new HandlerThread("energy-guard");
+        thread.setDaemon(true);
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        handler.postDelayed(sTick, 1500L);
+        AppCore.log(LOG + "已启动（监测=" + (EnergyStore.enabled(appCtx) ? "开" : "关")
+                + "，历史事件 " + sEvents.size() + " 条）");
+    }
+
+    private static final Runnable sTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                tickOnce();
+            } catch (Throwable t) {
+                AppCore.log(LOG + "采样异常: " + t.getMessage());
+            }
+            final Handler h = handler;
+            if (h != null) {
+                long next = (guard != null && guard.charging()) ? TICK_CHARGING_MS : TICK_MS;
+                h.postDelayed(this, next);
+            }
+        }
+    };
+
+    private static void tickOnce() {
+        if (appCtx == null || guard == null) {
+            return;
+        }
+        if (!EnergyStore.enabled(appCtx)) {
+            return; // 监测关闭：零采样
+        }
+        IVehicleBridge b = AppCore.bridge;
+        if (b == null) {
+            return;
+        }
+        EnergyGuard.Sample s = new EnergyGuard.Sample();
+        s.mono = SystemClock.elapsedRealtime();
+        s.wall = System.currentTimeMillis();
+        s.soc = readFloat(b, P_SOC);
+        s.speedKmh = readFloat(b, P_SPEED);
+        lastSampleWall = s.wall;
+        if (!Double.isNaN(s.soc)) {
+            lastSoc = s.soc;
+        }
+        EnergyGuard.Event ev = guard.onSample(s);
+        if (ev != null) {
+            onEvent(ev);
+        }
+    }
+
+    private static void onEvent(EnergyGuard.Event ev) {
+        EnergyStore.append(appCtx, ev);
+        synchronized (sEvents) {
+            sEvents.add(ev);
+            while (sEvents.size() > EnergyStore.MAX_EVENTS) {
+                sEvents.remove(0);
+            }
+        }
+        String msg = ev.label + " " + String.format(Locale.US, "%.0f%% → %.0f%%", ev.socFrom, ev.socTo)
+                + String.format(Locale.US, "（%+.1f%% / %.1fs，%.2f%%/s）",
+                ev.deltaPct, ev.windowMs / 1000.0, ev.ratePctPerSec);
+        AppCore.log(LOG + "异常 " + msg + " [" + ev.context + "]");
+        notifyAlert(msg);
+    }
+
+    // ---------------- 告警通知 ----------------
+
+    private static void ensureChannel(Context c) {
+        try {
+            NotificationManager nm =
+                    (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.createNotificationChannel(new NotificationChannel(CH_ID, "能量异常告警",
+                        NotificationManager.IMPORTANCE_HIGH));
+            }
+        } catch (Throwable ignore) {
+        }
+    }
+
+    private static void notifyAlert(String msg) {
+        try {
+            Context c = appCtx;
+            if (c == null) {
+                return;
+            }
+            ensureChannel(c);
+            Intent it = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClass(c, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            PendingIntent pi = PendingIntent.getActivity(c, 0, it,
+                    PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(c, CH_ID)
+                    .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                    .setContentTitle("动力电池 SOC 异常跳变")
+                    .setContentText(msg)
+                    .setStyle(new Notification.BigTextStyle().bigText(msg
+                            + "\n可能为 BMS 校准/虚电跳变或电池异常，请留意后续续航表现。"))
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+            NotificationManager nm =
+                    (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTI_ID, n);
+            }
+        } catch (Throwable ignore) {
+        }
+    }
+
+    public static void dismissNotification(Context c) {
+        try {
+            NotificationManager nm =
+                    (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(NOTI_ID);
+            }
+        } catch (Throwable ignore) {
+        }
+    }
+
+    // ---------------- 对外接口（EnergyPage 调用） ----------------
+
+    public static List<EnergyGuard.Event> eventsSnapshot() {
+        synchronized (sEvents) {
+            List<EnergyGuard.Event> copy = new ArrayList<>(sEvents);
+            Collections.reverse(copy); // 最新在前
+            return copy;
+        }
+    }
+
+    public static void clearEvents(Context c) {
+        EnergyStore.clear(c.getApplicationContext());
+        synchronized (sEvents) {
+            sEvents.clear();
+        }
+    }
+
+    public static void setEnabled(Context c, boolean on) {
+        EnergyStore.setEnabled(c, on);
+        AppCore.log(LOG + "监测已" + (on ? "开启" : "关闭"));
+        if (!on) {
+            final Handler h = handler;
+            if (h != null) {
+                h.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (guard != null) {
+                            guard.reset();
+                        }
+                        lastSoc = Double.NaN;
+                    }
+                });
+            }
+        }
+    }
+
+    public static boolean isCharging() {
+        return guard != null && guard.charging();
+    }
+
+    public static double currentSoc() {
+        return guard != null && !Double.isNaN(guard.lastSoc()) ? guard.lastSoc() : lastSoc;
+    }
+
+    public static long lastSampleWall() {
+        return lastSampleWall;
+    }
+
+    // ---------------- 属性读取 ----------------
+
+    private static double readFloat(IVehicleBridge b, long prop) {
+        try {
+            JSONObject o = new JSONObject(b.getRawProp(prop, 0));
+            JSONArray f = o.optJSONArray("floatValues");
+            if (f != null && f.length() > 0) {
+                return f.optDouble(0, Double.NaN);
+            }
+            JSONArray i = o.optJSONArray("int32Values");
+            if (i != null && i.length() > 0) {
+                return i.optInt(0, Integer.MIN_VALUE);
+            }
+        } catch (Throwable ignore) {
+        }
+        return Double.NaN;
+    }
+}

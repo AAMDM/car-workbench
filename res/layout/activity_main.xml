@@ -215,6 +215,19 @@
                 android:background="@drawable/nav_item"
                 android:textColor="@color/nav_text" />
 
+            <!-- v3.135 能量监测（SOC 跳电告警） -->
+            <TextView
+                android:id="@+id/navEnergy"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="能量"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
             <TextView
                 android:id="@+id/navQuad"
                 android:layout_width="match_parent"
@@ -2358,6 +2371,22 @@
 
                 <LinearLayout
                     android:id="@+id/llTrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页16：能量监测（v3.135，内容由 EnergyPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageEnergy"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llEnergy"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />

@@ -153,6 +153,8 @@ public class MainActivity extends Activity {
     // v3.134 行车行程页
     private TextView navTrip;
     private android.view.View pageTrip;
+    private TextView navEnergy; // v3.135 能量监测
+    private android.view.View pageEnergy;
     private android.view.View pageApps; // v2.85 应用管理页
     private TextView navApps; // v2.85 应用管理导航条目
     private android.view.View pageAbout; // v3.50 关于/打赏/防伪页
@@ -501,6 +503,8 @@ public class MainActivity extends Activity {
         pageDashcam = findViewById(R.id.pageDashcam); // v3.27
         navTrip = (TextView) findViewById(R.id.navTrip); // v3.134
         pageTrip = findViewById(R.id.pageTrip); // v3.134
+        navEnergy = (TextView) findViewById(R.id.navEnergy); // v3.135
+        pageEnergy = findViewById(R.id.pageEnergy); // v3.135
         navQuad = (TextView) findViewById(R.id.navQuad);
         pagePanel = findViewById(R.id.pagePanel);
         pageWorkflow = findViewById(R.id.pageWorkflow);
@@ -589,6 +593,7 @@ public class MainActivity extends Activity {
         navSentry.setOnClickListener(v -> showPage("sentry"));
         navDashcam.setOnClickListener(v -> showPage("dashcam")); // v3.27
         navTrip.setOnClickListener(v -> showPage("trip")); // v3.134
+        navEnergy.setOnClickListener(v -> showPage("energy")); // v3.135
         SentryCore.initSentry(this); // 哨兵-P1（v2.91 迁出）
         navQuad.setOnClickListener(v -> showPage("quad"));
         QuadPage.initQuad(this); // P9a-1：四向 测试页（v2.88 迁出）
@@ -599,6 +604,7 @@ public class MainActivity extends Activity {
         BlindPage.initBlind(this); // v2.59（v2.90 迁出）
         DashcamPage.init(this); // v3.27 行车记录仪页
         TripPage.init(this); // v3.134 行车行程记录页
+        EnergyPage.init(this); // v3.135 能量监测页
         initNavFold(); // v2.73：导航折叠
         AppearancePage.initBackground(this); // v2.74（v2.91 迁出）
         FloatBall.restore(this); // v2.96：悬浮球（应用管理页开关控制）
@@ -969,6 +975,7 @@ public class MainActivity extends Activity {
                 : (SentryCore.sentryAnyOn(this) ? View.INVISIBLE : View.GONE));
         pageDashcam.setVisibility("dashcam".equals(which) ? View.VISIBLE : View.GONE); // v3.27
         pageTrip.setVisibility("trip".equals(which) ? View.VISIBLE : View.GONE); // v3.134
+        pageEnergy.setVisibility("energy".equals(which) ? View.VISIBLE : View.GONE); // v3.135
         // P9a-1：四向 测试页——demo 运行中切走用 INVISIBLE（输出 Surface 保活）
         pageQuad.setVisibility("quad".equals(which) ? View.VISIBLE
                 : (QuadPage.demoRunning() ? View.INVISIBLE : View.GONE));
@@ -987,6 +994,7 @@ public class MainActivity extends Activity {
         navSentry.setSelected("sentry".equals(which));
         navDashcam.setSelected("dashcam".equals(which)); // v3.27
         navTrip.setSelected("trip".equals(which)); // v3.134
+        navEnergy.setSelected("energy".equals(which)); // v3.135
         navQuad.setSelected("quad".equals(which));
         navPlayback.setSelected("playback".equals(which));
         navVib.setSelected("vibration".equals(which));
@@ -1028,6 +1036,7 @@ public class MainActivity extends Activity {
             DashcamPage.refresh(this); // v3.27：进行车记录页刷新状态
         }
         TripPage.setVisible(this, "trip".equals(which)); // v3.134：行程页进/出页启停刷新与 ticker
+        EnergyPage.setVisible(this, "energy".equals(which)); // v3.135：能量页进/出页启停刷新与 ticker
     }
 
     /**
