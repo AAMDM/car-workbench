@@ -38,6 +38,13 @@ public final class TripEngine {
     public static final double ODO_RATIO_MIN = 0.8;
     public static final double ODO_RATIO_MAX = 1.25;
 
+    // v3.140：电池容量解析。标准 VHAL INFO_EV_BATTERY_CAPACITY 单位为 Wh。
+    // 哪吒 L 电池约 40kWh；合理 kWh 区间 [10,150] → Wh 区间 [10000,150000]。
+    public static final double CAP_MIN_KWH = 10.0;
+    public static final double CAP_MAX_KWH = 150.0;
+    public static final double CAP_WH_MIN = CAP_MIN_KWH * 1000.0;
+    public static final double CAP_WH_MAX = CAP_MAX_KWH * 1000.0;
+
     /** 一条行程账本。JSON 序列化在 TripStore（保持本类零依赖）。 */
     public static final class Trip {
         public long startWall, endWall;      // 起止时间（墙钟 ms）
@@ -47,7 +54,7 @@ public final class TripEngine {
         public double socStart = Double.NaN, socEnd = Double.NaN; // SOC 起止 %
         public double capacityKwh;           // 计算电耗时采用的电池容量
         public String endReason = "";        // 结束原因
-        public double odoStart = Double.NaN, odoEnd = Double.NaN; // 仪表里程原始值（单位未知，仅诊断）
+        public double odoStart = Double.NaN, odoEnd = Double.NaN; // 仪表里程读数（v3.139 起单位确认为 km）
         public String distanceSource = "integral"; // 里程来源：odo=仪表里程 / integral=车速积分
         // ---- 下列均来自车辆属性（v3.136 复查后补全） ----
         public double energyStartKwh = Double.NaN, energyEndKwh = Double.NaN; // HZ_BMS8_STATEOFENERGY 剩余电量 kWh
@@ -139,7 +146,7 @@ public final class TripEngine {
         public long wall;           // System.currentTimeMillis()
         public double speedKmh = Double.NaN;
         public double soc = Double.NaN;
-        public double odoRaw = Double.NaN; // 仪表里程原始读数（km/0.1km 未知，NaN=不可用）
+        public double odoRaw = Double.NaN; // 仪表里程读数（v3.139 起单位确认为 km，NaN=不可用）
         public double energyKwh = Double.NaN; // HZ_BMS8_STATEOFENERGY 剩余电量 kWh（车机）
         public double fuelLevel = Double.NaN; // HZ_FUEL_LEVEL 车机油量原值
         public double fuelConsumeThis = Double.NaN; // HZ_FUEL_CONSUMPTION_THIS 车机本次油耗
@@ -472,52 +479,101 @@ public final class TripEngine {
     }
 
     /**
-     * v3.137 审核修正：仪表 ODO 里程单位判定。
+     * v3.139：仪表 ODO 里程采信判定（单位已由外部真机资料确认）。
      *
-     * 原实现（v3.135）用「4 种可能单位分别除，与车速积分里程比对取最接近」来定单位，
-     * 这是循环论证——车速积分本身就是待验证的估算值，用它当基准去校准 ODO，
-     * 且 4 个 scale 跨 3 个数量级，短行程下几乎总能匹配到"接近"的那个，算法基本不会失败。
+     * 依据：uni-launcher-neta 项目的 NetaCarReader 在哪吒 HZEP32 真机上读取
+     * HZ_ICU_ODOMETER(0x21600658) 并以 "km" 直接输出（未做任何换算），
+     * 其输出字段标注 unitVerified=true；后备 HZ_PREM_MILEAGE_TOTLE(0x21600667)
+     * 与 PERF_ODOMETER(0x11600204) 同样按 km 使用。故本模块不再做单位猜测。
      *
-     * 现改为**保守判定**：只有当某个单位假设下的 ODO 里程与车速积分里程**足够接近**
-     * （比值落在 [0.8, 1.25]，即偏差 ≤25%）时才采信 ODO；任何假设都不满足时
-     * 一律回退车速积分（distanceSource=integral），绝不猜测。
-     * 这样 ODO 的价值是"在积分已大致正确时提供更准的绝对值"，而不是"给错误积分背书"。
+     * v3.137 的多尺度猜测（km/0.1km/0.01km/m 四种假设与积分比对）已移除：
+     * 四个 scale 跨 3 个数量级，短行程下几乎总能匹配到"接近"的那个，
+     * 属于用待验证的估算值去校准另一个值（循环论证）。
      *
-     * HZ_ICU_TRIP（小计里程）可被用户清零，已从候选中移除（见 TripRecorder）。
+     * 仍保留两道保护：
+     *  1. 起止差必须为正（ODO 被清零/回退时 raw 非正，直接不采信）；
+     *  2. ODO 里程必须落在车速积分里程的 [0.8, 1.25] 倍内，否则回退积分。
+     *     这道校验的作用不是"定单位"，而是防止 ODO 在行程中发生跳变、
+     *     或读到的属性并非总里程（例如被当成小计里程）时污染结果。
      */
     static void resolveOdo(Trip t) {
         if (t == null || Double.isNaN(t.odoStart) || Double.isNaN(t.odoEnd)) {
             return;
         }
-        double raw = t.odoEnd - t.odoStart;
+        double raw = t.odoEnd - t.odoStart; // 单位即 km
         double integral = t.distanceKm;
         // 行程中 ODO 被清零/回退：raw 非正，不能用
         if (!(raw > 0) || !(integral >= MIN_ODO_CHECK_KM)) {
             return;
         }
-        // 候选单位（km / 0.1km / 0.01km / m）。总里程绝对值做量级预筛：
-        // 整车总里程合理区间 0.01km ~ 100 万 km，超出则该单位假设不成立。
+        // 总里程绝对值量级预筛（整车总里程合理区间 0.01km ~ 100 万 km）
         double abs = Math.max(Math.abs(t.odoEnd), Math.abs(t.odoStart));
-        double[] scales = {1, 10, 100, 1000};
-        for (double scale : scales) {
-            double c = raw / scale;
-            if (c <= 0 || c > 1_000_000) {
-                continue;
-            }
-            // 起点绝对值也要在该单位下合理（总里程不可能只有几公里或几百万公里）
-            double absKm = abs / scale;
-            if (absKm < 0.01 || absKm > 1_000_000) {
-                continue;
-            }
-            // 关键：必须与积分里程足够接近（±25%），否则说明单位假设存疑 → 不采信
-            if (c < integral * ODO_RATIO_MIN || c > integral * ODO_RATIO_MAX) {
-                continue;
-            }
-            t.distanceKm = c;
-            t.distanceSource = "odo";
+        if (abs < 0.01 || abs > 1_000_000) {
             return;
         }
-        // 没有任何单位假设通过 → 保守保留车速积分
+        // 与积分里程偏差过大 → 不采信（防跳变/属性语义不符）
+        if (raw < integral * ODO_RATIO_MIN || raw > integral * ODO_RATIO_MAX) {
+            return;
+        }
+        t.distanceKm = raw;
+        t.distanceSource = "odo";
+    }
+
+    /**
+     * v3.140：解析车机电池容量原值为 kWh（纯函数，host 可单测）。
+     *
+     * 背景：标准 VHAL INFO_EV_BATTERY_CAPACITY(0x11600106) 单位为 Wh，哪吒 L 约 40kWh → 原值约 40000。
+     * v3.139 及之前用「[1000,300000]→除1000，[5,1000)→直接当 kWh」的量级猜测，
+     * 会把 401.7（0.1kWh 单位）、110（Ah）等错误原值当成 kWh，再被 clamp 到 150/10，
+     * 这就是用户实车看到的「明显错误的大值/小值」。
+     *
+     * 新判定：
+     *  1) 有交叉校验源（EV_BATTERY_LEVEL 与 SOC，真机 NetaCarReader 验证二者比值即 SOC%）：
+     *     反推总容量 Wh = level/(soc/100)，再看 raw 与真值的比值确定单位
+     *     （≈1 → Wh，≈1/1000 → kWh），比值超出容差则不采信。
+     *  2) 无交叉校验源：严格按标准 Wh，raw∈[10000,150000]→/1000；其余一律 NaN 回退，
+     *     绝不再猜单位（避免把 Ah / 0.1kWh 误判）。
+     *
+     * @param raw     INFO_EV_BATTERY_CAPACITY 原始值
+     * @param levelWh  EV_BATTERY_LEVEL 原始值（NaN=读不到）
+     * @param soc     SOC 百分比 0~100（NaN=读不到）
+     * @return 容量 kWh（NaN=无法判定，调用方回退默认/手填）
+     */
+    static double parseCapacityKwh(double raw, double levelWh, double soc) {
+        if (!isFinite(raw) || raw <= 0) {
+            return Double.NaN;
+        }
+        boolean haveCross = isFinite(levelWh) && levelWh > 0
+                && isValidSoc(soc) && soc >= 5.0;
+        if (haveCross) {
+            double totalWh = levelWh / (soc / 100.0);
+            if (isFinite(totalWh) && totalWh >= CAP_WH_MIN && totalWh <= CAP_WH_MAX) {
+                // raw 与真值同量级 → 单位是 Wh
+                double rWh = raw / totalWh;
+                if (rWh >= 0.75 && rWh <= 1.33) {
+                    return clampCap(raw / 1000.0);
+                }
+                // raw 是 kWh 直给（约为真值的 1/1000）
+                double rKwh = raw / (totalWh / 1000.0);
+                if (rKwh >= 0.75 && rKwh <= 1.33) {
+                    return clampCap(raw);
+                }
+                // 都不匹配：原值不可信，不猜
+                return Double.NaN;
+            }
+        }
+        // 无交叉校验：严格按标准 Wh，不猜单位
+        if (raw >= CAP_WH_MIN && raw <= CAP_WH_MAX) {
+            return clampCap(raw / 1000.0);
+        }
+        return Double.NaN;
+    }
+
+    private static double clampCap(double v) {
+        if (!isFinite(v)) {
+            return Double.NaN;
+        }
+        return Math.max(CAP_MIN_KWH, Math.min(CAP_MAX_KWH, v));
     }
 
     private static boolean isFinite(double v) {

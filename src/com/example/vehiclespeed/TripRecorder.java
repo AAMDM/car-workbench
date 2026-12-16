@@ -32,6 +32,9 @@ public final class TripRecorder {
     private static final String LOG = "[行程] ";
 
     // 车辆属性 ID（PropCatalog：HZ_SPEED_STATUS / HZ_STATE_CHARGE / HZ_GEAR_STATUS / HZ_POWER_MODE）
+    // v3.139：车速与 SOC 的类型/单位已由外部真机资料确认——
+    //  HZ_SPEED_STATUS(0x2160064D) 为 FLOAT、单位 km/h；
+    //  HZ_STATE_CHARGE(0x21600620) 为 FLOAT、单位 %（NetaCarReader 直接按百分比使用）。
     private static final long P_SPEED = 559941197L;
     private static final long P_SOC = 559941152L;
     private static final long P_GEAR = 557844012L;
@@ -41,6 +44,7 @@ public final class TripRecorder {
     private static final long P_FUEL_LEVEL = 559941122L;   // HZ_FUEL_LEVEL 油量（增程版；纯电版读不到为 NaN）
     private static final long P_FUEL_CONSUME = 559941221L; // HZ_FUEL_CONSUMPTION_THIS 车机本次油耗
     private static final long INFO_EV_BATTERY_CAPACITY = 291504390L; // 标准 INFO：电池容量 Wh（float）
+    private static final long EV_BATTERY_LEVEL = 291504905L;        // 标准：当前剩余电量 Wh（float，交叉校验用）
     private static final long INFO_FUEL_CAPACITY = 291504388L;       // 标准 INFO：油箱容量 mL（float）
     private static final long INFO_RETRY_MS = 600_000L;     // INFO 属性探测重试间隔
     private static final int EXTRA_READ_EVERY = 5;          // 行驶中电量/油耗每 5 个 tick（约 10s）读一次
@@ -51,12 +55,22 @@ public final class TripRecorder {
     private static final long TICK_PARK_MS = 4_000L;
     private static final long ODO_REPROBE_MS = 600_000L;
 
-    // 仪表里程候选（hidl-src VehicleProperty 中的 ODO 类属性，按优先级探测；-1=不可用缓存）
+    // 仪表里程候选，按优先级探测；-1=不可用缓存。
+    //
     // v3.137 审核修正：移除 HZ_ICU_TRIP(559941266)——小计里程可被用户手动清零，
     // 行车途中清零会让起止差变成错误正值，代码的 raw>0 检查挡不住这种情况。
+    //
+    // v3.139 依据外部真机资料修正（uni-launcher-neta / NetaCarReader）：
+    //  - HZ_BDCS7_ODOMETER(559941211 / 0x2160065B) 在该车机 792 条 VHAL 属性 dump 中
+    //    **不存在**，此前作为候选是无效探测，已移除；
+    //  - 新增两个已验证后备：HZ_PREM_MILEAGE_TOTLE(559941223 / 0x21600667) 与
+    //    标准 PERF_ODOMETER(291504644 / 0x11600204)；
+    //  - 单位确认：NetaCarReader 在真机上以 "km" 直接输出 0x21600658（未做任何换算），
+    //    并标注 unitVerified=true，故 ODO 原始值即 km。
     private static final long[] ODO_CANDIDATES = {
-            559941208L, // HZ_ICU_ODOMETER 仪表总里程
-            559941211L  // HZ_BDCS7_ODOMETER
+            559941208L, // HZ_ICU_ODOMETER 仪表总里程（0x21600658，NetaCarReader 主用，单位 km）
+            559941223L, // HZ_PREM_MILEAGE_TOTLE 总里程（0x21600667，NetaCarReader 第二后备，单位 km）
+            291504644L  // PERF_ODOMETER 标准总里程（0x11600204，NetaCarReader 兜底，单位 km）
     };
     private static final long SNAPSHOT_MS = 5_000L;
     private static final long RESTORE_MAX_GAP_MS = 10 * 60 * 1000L;
@@ -206,8 +220,10 @@ public final class TripRecorder {
     }
 
     /**
-     * 从车辆 INFO 属性读取静态参数（v3.136 数据来源复查）：
-     *  - INFO_EV_BATTERY_CAPACITY（Wh，float）→ 电池容量 kWh，写入 TripStore，优先于内置默认 40kWh
+     * 从车辆 INFO 属性读取静态参数（v3.140 修正容量单位误判）：
+     *  - INFO_EV_BATTERY_CAPACITY（Wh，float）→ 电池容量 kWh，写入 TripStore，优先于内置默认 40kWh。
+     *    v3.140：不再用旧版「[5,1000) 直接当 kWh」的量级猜测（会把 401.7/110 等误判成 401.7/110 kWh，
+     *    再被 clamp 到 150/10）——改为严格按 Wh 解析，并用 EV_BATTERY_LEVEL/SOC 比值交叉校验。
      *  - INFO_FUEL_CAPACITY（mL，float）→ 油箱容量 L，用于油量差估算油耗
      * 读不到（车机未实现）时保持用户手填/默认值；10 分钟后再试，不频繁打扰 HAL。
      */
@@ -220,23 +236,20 @@ public final class TripRecorder {
         sInfoProbeAt = now;
         try {
             double capRaw = readFloat(b, INFO_EV_BATTERY_CAPACITY);
-            double capKwh = Double.NaN;
-            if (!Double.isNaN(capRaw) && capRaw > 0) {
-                // 标准单位 Wh；个别车机直接给 kWh，按量级兼容
-                if (capRaw >= 1000 && capRaw <= 300000) {
-                    capKwh = capRaw / 1000.0;
-                } else if (capRaw >= 5 && capRaw < 1000) {
-                    capKwh = capRaw;
-                }
-            }
+            // 交叉校验：EV_BATTERY_LEVEL(Wh) / SOC% → 总容量 Wh（真机 NetaCarReader 验证过比值关系）
+            double levelWh = readFloat(b, EV_BATTERY_LEVEL);
+            double socNow = readFloat(b, P_SOC);
+            double capKwh = TripEngine.parseCapacityKwh(capRaw, levelWh, socNow);
             if (!Double.isNaN(capKwh)) {
                 double old = TripStore.vehicleCapacityKwh(appCtx);
                 TripStore.setVehicleCapacityKwh(appCtx, capKwh);
-                AppCore.log(LOG + "电池容量源：车机 INFO_EV_BATTERY_CAPACITY = "
-                        + fmt1(capRaw) + " → " + fmt1(capKwh) + " kWh"
+                AppCore.log(LOG + "电池容量源：INFO_EV_BATTERY_CAPACITY 原值=" + fmt1(capRaw)
+                        + "，EV_BATTERY_LEVEL=" + fmt1(levelWh) + "，SOC=" + fmt1(socNow)
+                        + " → 采信 " + fmt1(capKwh) + " kWh"
                         + (Double.isNaN(old) || Math.abs(old - capKwh) > 0.05 ? "" : "（未变）"));
             } else {
-                AppCore.log(LOG + "电池容量：车机未提供 INFO_EV_BATTERY_CAPACITY，使用"
+                AppCore.log(LOG + "电池容量：INFO 原值=" + fmt1(capRaw)
+                        + "（无法判定/不在合理 Wh 区间，已忽略，不再错误 clamp）→ 使用"
                         + ("manual".equals(TripStore.capacitySource(appCtx)) ? "手动值" : "内置默认值"));
             }
             double tankRaw = readFloat(b, INFO_FUEL_CAPACITY);
@@ -274,7 +287,7 @@ public final class TripRecorder {
             sOdoProp = p;
             sOdoProbeAt = now;
             if (p > 0) {
-                AppCore.log(LOG + "里程源：仪表 ODO 属性 " + p + " 可用（优先于车速积分）");
+                AppCore.log(LOG + "里程源：仪表 ODO 属性 " + p + " 可用（单位 km，优先于车速积分）");
             }
         }
         if (p <= 0) {

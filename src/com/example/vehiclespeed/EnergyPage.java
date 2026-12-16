@@ -24,7 +24,8 @@ public final class EnergyPage {
     private static MainActivity actRef;
     private static LinearLayout llRoot, llList;
     private static TextView tvStatus, tvLive, tvSummary;
-    private static Button btnToggle, btnClear;
+    private static Button btnToggle, btnClear, btnFullRange;
+    private static Button[] btnGears;
     private static boolean visible;
     private static Runnable ticker;
     private static String lastListSig = "";
@@ -47,7 +48,7 @@ public final class EnergyPage {
         llRoot.addView(title);
         TextView sub = text(act,
                 "数据均来自车机属性：SOC(HZ_STATE_CHARGE)、车速(HZ_SPEED_STATUS)、充电状态(HZ_CHARGE_STATE)；"
-                        + "监测 SOC 异常跳电并告警 · 记录仅存本机",
+                        + "按条件启动监测并告警 · 记录仅存本机",
                 12f, R.color.text_quaternary);
         sub.setLayoutParams(lpTop(4, act));
         llRoot.addView(sub);
@@ -76,11 +77,56 @@ public final class EnergyPage {
         row.addView(btnClear);
         c1.addView(row);
 
+        // ---- v3.138 监测窗口配置：放电阈值三档 + 全区间开关 ----
+        TextView winTitle = text(act, "放电监测阈值（SOC ≤ 阈值时启动放电跳电监测）",
+                12f, R.color.text_secondary);
+        winTitle.setLayoutParams(lpTop(12, act));
+        c1.addView(winTitle);
+
+        LinearLayout gearRow = new LinearLayout(act);
+        gearRow.setOrientation(LinearLayout.HORIZONTAL);
+        gearRow.setLayoutParams(lpTop(6, act));
+        btnGears = new Button[EnergyGuard.DISCHARGE_WINDOW_GEARS.length];
+        for (int i = 0; i < EnergyGuard.DISCHARGE_WINDOW_GEARS.length; i++) {
+            final double gear = EnergyGuard.DISCHARGE_WINDOW_GEARS[i];
+            Button b = button(act, String.format(Locale.US, "%.0f%%", gear));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) {
+                lp.leftMargin = dp(act, 8);
+            }
+            b.setLayoutParams(lp);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (actRef == null) {
+                        return;
+                    }
+                    EnergyMonitor.setDischargeSoc(actRef, gear);
+                    refreshControls();
+                    updateLive();
+                }
+            });
+            btnGears[i] = b;
+            gearRow.addView(b);
+        }
+        c1.addView(gearRow);
+
+        btnFullRange = button(act, "全区间监测：关");
+        btnFullRange.setLayoutParams(lpTop(8, act));
+        c1.addView(btnFullRange);
+
         TextView hint = text(act,
-                "判定规则：相邻采样（充电中 2 秒 / 平时 3 秒）SOC 变化 ≥ 2 个点且速率 ≥ 0.25%/s，"
-                        + "视为异常跳电。正常快充 ≤ 0.1%/s、行驶放电约 0.03~0.05%/s，不会误报；"
-                        + "采样间隔超过 8 秒（进程被挂起/断流）的窗口不做判定。"
-                        + "仅监测「瞬间跳变」，缓慢衰减不在本模块范围。",
+                "启动条件：①充电时且 SOC ≥ "
+                        + String.format(Locale.US, "%.0f", EnergyGuard.CHARGE_WINDOW_MIN_SOC)
+                        + "% 启动充电跳电监测；②放电时且 SOC ≤ 所选阈值启动放电跳电监测。"
+                        + "窗口外只跟踪充放电状态、不判定不告警（5 秒采样）；窗口内 2 秒采样。"
+                        + "判定规则：相邻采样 SOC 变化 ≥ "
+                        + String.format(Locale.US, "%.0f", EnergyGuard.MIN_JUMP_PCT)
+                        + " 个点且速率 ≥ "
+                        + String.format(Locale.US, "%.2f", EnergyGuard.RATE_LIMIT_PCT_S)
+                        + "%/s 视为异常跳电；间隔超过 8 秒（进程挂起/断流）不做判定；"
+                        + "同类事件 60 秒内不重复告警。仅监测「瞬间跳变」，缓慢衰减不在本模块范围。",
                 11f, R.color.text_quaternary);
         hint.setLayoutParams(lpTop(8, act));
         c1.addView(hint);
@@ -121,6 +167,17 @@ public final class EnergyPage {
                 if (actRef != null) {
                     confirmClear(actRef);
                 }
+            }
+        });
+        btnFullRange.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (actRef == null) {
+                    return;
+                }
+                EnergyMonitor.setFullRange(actRef, !EnergyMonitor.fullRange(actRef));
+                refreshControls();
+                updateLive();
             }
         });
 
@@ -178,6 +235,20 @@ public final class EnergyPage {
             return;
         }
         btnToggle.setText("监测：" + (EnergyStore.enabled(actRef) ? "开" : "关"));
+        // v3.138：放电阈值三档高亮当前档 + 全区间开关文案
+        if (btnGears != null) {
+            double cur = EnergyMonitor.dischargeSoc(actRef);
+            for (int i = 0; i < btnGears.length; i++) {
+                double gear = EnergyGuard.DISCHARGE_WINDOW_GEARS[i];
+                boolean on = Math.abs(gear - cur) < 1e-3;
+                btnGears[i].setText(String.format(Locale.US, "%s%.0f%%", on ? "✓ " : "", gear));
+                btnGears[i].setEnabled(!on);
+            }
+        }
+        if (btnFullRange != null) {
+            btnFullRange.setText("全区间监测："
+                    + (EnergyMonitor.fullRange(actRef) ? "开（不限 SOC 窗口）" : "关（仅按窗口条件）"));
+        }
     }
 
     private static void updateLive() {
@@ -188,13 +259,18 @@ public final class EnergyPage {
         boolean bridge = AppCore.bridge != null;
         double soc = EnergyMonitor.currentSoc();
         boolean charging = EnergyMonitor.isCharging();
+        int win = EnergyMonitor.currentWindow();
+        boolean inWindow = win != EnergyGuard.WIN_NONE;
         tvStatus.setText("状态："
-                + (!on ? "监测已关闭" : charging ? "充电中（2 秒采样）" : "监测中（3 秒采样）"));
+                + (!on ? "监测已关闭"
+                : inWindow ? "监测中（" + EnergyGuard.windowLabel(win) + " · 2 秒采样）"
+                : "待机（窗口外 · 5 秒采样）"));
         tvStatus.setTextColor(actRef.getResources().getColor(
                 on ? R.color.c_success : R.color.text_primary, actRef.getTheme()));
         StringBuilder sb = new StringBuilder();
         sb.append("当前 SOC：").append(Double.isNaN(soc)
                 ? "—" : String.format(Locale.US, "%.1f%%", soc));
+        sb.append(" · SOC 趋势：").append(charging ? "上升（充电态）" : "未上升");
         int cs = EnergyMonitor.lastChargeState();
         sb.append(" · 车机 HZ_CHARGE_STATE 原值：").append(chargeStateLabel(cs));
         long t = EnergyMonitor.lastSampleWall();
@@ -202,15 +278,22 @@ public final class EnergyPage {
             sb.append(" · 最近采样 ").append(fmtHms(t));
         }
         sb.append('\n');
+        sb.append("充电监测：").append(win == EnergyGuard.WIN_CHARGE || win == EnergyGuard.WIN_FULL
+                ? "已启动" : "未启动（需充电且 SOC ≥ "
+                + String.format(Locale.US, "%.0f", EnergyGuard.CHARGE_WINDOW_MIN_SOC) + "%）");
+        sb.append(" · 放电监测：").append(win == EnergyGuard.WIN_DISCHARGE || win == EnergyGuard.WIN_FULL
+                ? "已启动" : "未启动（需放电且 SOC ≤ "
+                + String.format(Locale.US, "%.0f", EnergyMonitor.dischargeSoc(actRef)) + "%）");
+        sb.append('\n');
         if (!bridge) {
             sb.append("引擎未连接：连接引擎后才能读取 SOC / 车速。");
         } else if (!on) {
             sb.append("已关闭监测（不采样、不告警），点击「监测：关」重新开启。");
         } else {
-            sb.append("异常跳变会立即写入记录并弹出系统通知（同类 60 秒内不重复告警）；")
-                    .append("充电末段 SOC≥")
-                    .append(String.format(Locale.US, "%.0f", EnergyGuard.CHARGE_TAIL_SOC_PCT))
-                    .append("% 的上跳视为 BMS 校准，不告警。");
+            sb.append("命中窗口的异常跳变会立即写入记录并弹出系统通知（同类 60 秒内不重复告警）；")
+                    .append("窗口外的跳变只跟踪不告警（累计 ")
+                    .append(EnergyMonitor.outsideSkipped())
+                    .append(" 次）。");
         }
         tvLive.setText(sb.toString());
     }
@@ -241,7 +324,8 @@ public final class EnergyPage {
         }
         if (evs.isEmpty()) {
             TextView empty = text(actRef,
-                    "暂无异常记录。当 SOC 出现瞬间跳变（如 98%→100% 或 15%→10%）时自动记录并告警。",
+                    "暂无异常记录。当命中监测窗口的 SOC 出现瞬间跳变"
+                            + "（如充电中 98%→100%、放电中 15%→10%）时自动记录并告警。",
                     13f, R.color.text_quaternary);
             empty.setLayoutParams(lpTop(4, actRef));
             llList.addView(empty);
@@ -269,6 +353,7 @@ public final class EnergyPage {
 
         StringBuilder ctx = new StringBuilder("场景：")
                 .append(e.context == null || e.context.isEmpty() ? "—" : e.context)
+                .append(" · ").append(EnergyGuard.windowLabel(e.window))
                 .append(" · 速率阈 ").append(fmtThreshold());
         if (e.chargeStateRaw >= 0) {
             ctx.append(" · 车机充电状态原值 ").append(e.chargeStateRaw);
@@ -286,12 +371,16 @@ public final class EnergyPage {
         llList.addView(c);
     }
 
-    /** v3.137：仅显示原值与"未验证"提示，不再断言枚举含义。 */
+    /**
+     * v3.137：仅显示原值与"未验证"提示，不再断言枚举含义。
+     * v3.139：该属性已确认存在于真机 VHAL（0x21400618，READ_WRITE/ON_CHANGE），
+     * 但外部资料同样未给出枚举语义，故继续只显示原值、仅作佐证。
+     */
     private static String chargeStateLabel(int raw) {
         if (raw < 0) {
             return "—（车机未提供）";
         }
-        return raw + "（枚举语义未验证，仅作佐证）";
+        return raw + "（属性存在，枚举语义未验证，仅作佐证）";
     }
 
     private static String fmtThreshold() {

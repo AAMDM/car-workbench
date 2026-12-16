@@ -23,7 +23,7 @@ java -cp out com.example.vehiclespeed.TestEnergyGuard
 | 测试 | 场景 | 断言数 |
 |---|---|---|
 | `TestTripEngine` | 起步防抖/红灯不截断/P档/下电/断流/数据超时/短行程丢弃/崩溃恢复/过期收尾/车机电量与油耗来源/ODO 单位判定/电耗符号 | 116 |
-| `TestEnergyGuard` | 慢充与放电不误报/各类跳变/噪声过滤/长间隔不判/末段白名单/车机状态仅作佐证/同类冷却/reset | 51 |
+| `TestEnergyGuard` | 慢充与放电不误报/各类跳变/噪声过滤/长间隔不判/车机状态仅作佐证/同类冷却/reset/**v3.138 监测窗口**（充电≥90%、放电≤20/25/30 三档、跨边界、窗口外不告警、车机提示并集、全区间开关、currentWindow） | 77 |
 
 > 注意：`TripStore`/`TripRecorder`/`TripPage`/`EnergyStore`/`EnergyMonitor`/`EnergyPage`
 > 依赖 Android API，无法在 host JVM 测试，只能靠编译检查 + 实车验证。

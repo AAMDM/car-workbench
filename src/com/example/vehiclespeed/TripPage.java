@@ -90,8 +90,8 @@ public final class TripPage {
 
         TextView hint = text(act,
                 "数据来源：车速/SOC/档位/电源通过车辆属性接口（getRawProp）从车机读取（已验证）；"
-                        + "里程(ODO)/剩余电量/油量/油耗/电池容量为车机属性，但单位与枚举语义"
-                        + "在项目文档中无依据，页面显示原始值供核对，未验证前以估算兜底；"
+                        + "里程(ODO)单位已确认为 km；剩余电量/油量/油耗/电池容量为车机属性，"
+                        + "但单位与枚举语义仍无依据，页面显示原始值供核对，未验证前以估算兜底；"
                         + "平均车速 = 里程 ÷ 时长；轨迹不采集（车辆属性无经纬度）。",
                 11f, R.color.text_quaternary);
         hint.setLayoutParams(lpTop(8, act));
@@ -385,11 +385,11 @@ public final class TripPage {
         sb.append("时长：").append(dur(t.durationMs))
                 .append("（其中行驶 ").append(dur(t.movingMs)).append("）\n");
         sb.append("里程：").append(f2(t.distanceKm)).append(" km（")
-                .append("odo".equals(t.distanceSource) ? "仪表 ODO 里程（单位已按量级校验）" : "车速积分估算")
+                .append("odo".equals(t.distanceSource) ? "仪表 ODO 里程" : "车速积分估算")
                 .append("）\n");
         if (!Double.isNaN(t.odoStart) && !Double.isNaN(t.odoEnd)) {
-            sb.append("ODO 原值：").append(f2(t.odoStart)).append(" → ").append(f2(t.odoEnd))
-                    .append("（单位未标注，仅供核对）\n");
+            sb.append("ODO 读数：").append(f2(t.odoStart)).append(" → ").append(f2(t.odoEnd))
+                    .append(" km（HZ_ICU_ODOMETER）\n");
         }
         sb.append("速度：均速 ").append(f1(t.avgSpeedKmh))
                 .append(" · 行驶均速 ").append(f1(t.movingAvgKmh))
@@ -433,8 +433,9 @@ public final class TripPage {
         et.setPadding(p, p, p, p);
         AlertDialog.Builder b = new AlertDialog.Builder(act)
                 .setTitle("电池容量（kWh）")
-                .setMessage("优先使用车机读取的容量（INFO_EV_BATTERY_CAPACITY）；"
-                        + "手动填写将覆盖车机值，用于按 SOC 变化估算电耗（范围 10–150）。")
+                .setMessage("优先使用车机读取的容量（INFO_EV_BATTERY_CAPACITY，按 Wh 解析，"
+                        + "并用剩余电量/SOC 交叉校验）；手动填写将覆盖车机值，"
+                        + "用于按 SOC 变化估算电耗（范围 10–150）。")
                 .setView(et)
                 .setPositiveButton("保存", (d, w) -> {
                     try {

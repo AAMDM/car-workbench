@@ -185,3 +185,34 @@ v3.136 报告称「数据全部来自车机」，其中 3 项实际上依赖未�
   并改写了 v3.136 断言「车机枚举覆盖趋势」的 7 条错误测试）
 - 单测已入库 `test/`（附 `test/README.md` 运行说明），此前仅存在于临时目录
 - 全量 `javac` 0 error
+
+---
+
+## 七、v3.139 外部真机资料交叉核对（修订）
+
+本节**修订上文第二/三/四章中关于 ODO 的结论**。依据见
+[`docs/vhal-property-evidence.md`](vhal-property-evidence.md)。
+
+### 修订点
+
+| 上文结论 | v3.139 修订后 |
+|---|---|
+| `HZ_ICU_ODOMETER` 559941208「无任何注释，单位未知」 | **单位确认为 km**。外部项目 `uni-launcher-neta` 的 `NetaCarReader` 在哪吒 HZEP32 真机上读取该属性并以 `km` 直接输出（未做换算），标注 `unitVerified=true` |
+| `HZ_BDCS7_ODOMETER` 559941211「无任何注释，单位未知」 | **该属性在真机 792 条 VHAL dump 中不存在**，已从 ODO 候选移除（此前属无效探测） |
+| ODO 单位「保守判定：四种单位假设与积分比对」 | **移除多尺度猜测**（单位已确认 km）。保留正向、量级、合理性 `[0.8,1.25]` 三重校验，用于防跳变/防属性语义不符 |
+
+### 新增 ODO 后备候选
+
+- `HZ_PREM_MILEAGE_TOTLE` 559941223 / `0x21600667`（单位 km，NetaCarReader 第二顺位）
+- `PERF_ODOMETER` 291504644 / `0x11600204`（单位 km，NetaCarReader 兜底）
+
+### 仍未变更的保守结论
+
+`HZ_CHARGE_STATE`、`HZ_BMS8_STATEOFENERGY`、`HZ_FUEL_LEVEL`、
+`HZ_FUEL_CONSUMPTION_THIS` 的单位/枚举语义在外部资料中**同样没有依据**，
+继续按「显示原值、不参与判定或仅作佐证」处理。
+
+### 负面结论（避免误用）
+
+`PERF_VEHICLE_SPEED`（`0x11600207`，标准车速 m/s）**在该 HAL 上从不发布**，
+不可作为车速兜底。本项目车速直接用 `HZ_SPEED_STATUS`，未受影响。

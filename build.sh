@@ -27,7 +27,7 @@ else
   VC=1
 fi
 echo "$VC" > "$VERSION_FILE"
-VNAME="3.137-audit"
+VNAME="3.140-capfix"
 echo "versionCode=$VC versionName=$VNAME"
 
 rm -rf "$BUILD"

@@ -15,6 +15,13 @@ public class TestEnergyGuard {
         return x;
     }
 
+    /** 带车机 HZ_CHARGE_STATE 原值的样本 */
+    static EnergyGuard.Sample sc(long t, double soc, double speed, int cs) {
+        EnergyGuard.Sample x = s(t, soc, speed);
+        x.chargeState = cs;
+        return x;
+    }
+
     public static void main(String[] a) {
         // [1] 正常慢充：3s 一涨 0.02 个点（≈0.4%/min）→ 不告警，且推断为充电中
         System.out.println("[1] 正常慢充不误报");
@@ -37,28 +44,37 @@ public class TestEnergyGuard {
         ok(ev == null, "normal discharge no event");
         ok(!g.charging(), "charging=false while driving");
 
-        // [3] v3.137 修正：充电末端 97.5→100 属 BMS 末段校准，末段白名单应抑制告警
-        System.out.println("[3] 充电末段 98→100 应被白名单抑制");
+        // [3] v3.138：充电末段 97.5→100 属充电窗口（SOC≥90%），必须告警（v3.137 白名单已移除）
+        System.out.println("[3] 充电末段 98→100 命中充电窗口应告警");
         g = new EnergyGuard();
         for (int i = 0; i < 6; i++) g.onSample(s(i * 3000L, 97.0 + i * 0.1, 0));
         ok(g.charging(), "charging inferred by trend");
         ev = g.onSample(s(18_000L, 100.0, 0));
-        ok(ev == null, "tail calibration suppressed, got=" + (ev == null ? "null" : ev.type));
+        ok(ev != null, "tail jump alerts, got=" + (ev == null ? "null" : ev.type));
+        if (ev != null) {
+            ok(EnergyGuard.T_CHARGE_UP.equals(ev.type), "type=" + ev.type);
+            ok(ev.window == EnergyGuard.WIN_CHARGE, "window=WIN_CHARGE, got=" + ev.window);
+        }
 
-        // [3b] 充电中段跳升（如 60→63）仍应告警，确认白名单不误伤
-        System.out.println("[3b] 充电中段 60→63 仍告警");
+        // [3b] v3.138：充电中段（SOC<90%）不在充电窗口 → 不判定、不告警
+        System.out.println("[3b] 充电中段 60→63 在窗口外不告警");
         g = new EnergyGuard();
         for (int i = 0; i < 6; i++) g.onSample(s(i * 3000L, 59.0 + i * 0.1, 0));
         ok(g.charging(), "charging inferred");
         ev = g.onSample(s(18_000L, 63.0, 0));
-        ok(ev != null, "mid-charge jump still alerts");
-        if (ev != null) {
-            ok(EnergyGuard.T_CHARGE_UP.equals(ev.type), "type=" + ev.type);
-            ok("充电中".equals(ev.context), "context=" + ev.context);
-            ok(ev.windowMs == 3000L, "window=3000");
-        }
+        ok(ev == null, "mid-charge jump outside window, got=" + (ev == null ? "null" : ev.type));
+        ok(g.outsideSkipped() == 1, "outsideSkipped=1, got=" + g.outsideSkipped());
 
-        // [4] 行驶中跳水 15→10（3s）→ drive_down
+        // [3c] v3.138：跨窗口边界 89→92（充电态）应告警（用两端最不利值判定）
+        System.out.println("[3c] 充电跨边界 89→92 应告警");
+        g = new EnergyGuard();
+        for (int i = 0; i < 6; i++) g.onSample(s(i * 3000L, 88.5 + i * 0.1, 0));
+        ok(g.charging(), "charging inferred");
+        ev = g.onSample(s(18_000L, 92.0, 0));
+        ok(ev != null && EnergyGuard.T_CHARGE_UP.equals(ev.type),
+                "boundary jump alerts, got=" + (ev == null ? "null" : ev.type));
+
+        // [4] 行驶中跳水 15→10（3s）→ 命中放电窗口 → drive_down
         System.out.println("[4] 行驶跳水 15→10");
         g = new EnergyGuard();
         for (int i = 0; i < 5; i++) g.onSample(s(i * 3000L, 15.3 - i * 0.05, 50));
@@ -68,15 +84,34 @@ public class TestEnergyGuard {
             ok(Math.abs(ev.deltaPct + 5.1) < 1e-9, "delta=" + ev.deltaPct);
             ok("行驶中".equals(ev.context), "context=" + ev.context);
             ok("行驶跳水".equals(ev.label), "label=" + ev.label);
+            ok(ev.window == EnergyGuard.WIN_DISCHARGE, "window=WIN_DISCHARGE, got=" + ev.window);
         }
 
-        // [5] 驻车掉电 20→17（3s）→ park_down
+        // [5] 驻车掉电 20→17（3s）→ 命中放电窗口 → park_down
         System.out.println("[5] 驻车掉电 20→17");
         g = new EnergyGuard();
         g.onSample(s(0, 20.0, 0));
         ev = g.onSample(s(3000, 17.0, 0));
         ok(ev != null && EnergyGuard.T_PARK_DOWN.equals(ev.type), "type=" + (ev == null ? "null" : ev.type));
         if (ev != null) ok("驻车".equals(ev.context), "context=" + ev.context);
+
+        // [5b] v3.138：放电窗口阈值档位 25% / 30%
+        System.out.println("[5b] 放电阈值三档");
+        g = new EnergyGuard();
+        ok(g.dischargeMaxSoc() == 20.0, "default threshold=20");
+        ok(g.setDischargeMaxSoc(25.0) == 25.0, "set 25 accepted");
+        ok(g.setDischargeMaxSoc(30.0) == 30.0, "set 30 accepted");
+        ok(g.setDischargeMaxSoc(22.0) == 30.0, "illegal 22 ignored, stays 30");
+        g = new EnergyGuard();
+        g.setDischargeMaxSoc(25.0);
+        g.onSample(s(0, 23.0, 0));
+        ev = g.onSample(s(3000, 26.0, 0));   // 跳升，min=23 ≤ 25 → 放电窗口内
+        ok(ev != null && EnergyGuard.T_PARK_UP.equals(ev.type),
+                "threshold 25 catches 23→26, got=" + (ev == null ? "null" : ev.type));
+        g = new EnergyGuard();               // 默认 20：同样跳变在窗口外
+        g.onSample(s(0, 23.0, 0));
+        ev = g.onSample(s(3000, 26.0, 0));
+        ok(ev == null, "threshold 20 ignores 23→26");
 
         // [6] 1 个点跳变（98→99）→ 不告警（低于 2 点门槛，防整数舍入噪声）
         System.out.println("[6] 1 点变化不报");
@@ -104,34 +139,34 @@ public class TestEnergyGuard {
         ev = g.onSample(s(103_000, 69.0, 0));
         ok(ev == null, "baseline updated after gap");
 
-        // [9] 驻车上跳 40→43（非充电）→ park_up
-        System.out.println("[9] 驻车跳升 40→43");
+        // [9] v3.138：驻车上跳 40→43（SOC>放电阈值且非充电）→ 窗口外不告警
+        System.out.println("[9] 驻车跳升 40→43 在窗口外不告警");
         g = new EnergyGuard();
         g.onSample(s(0, 40.0, 0));
         ev = g.onSample(s(3000, 43.0, 0));
-        ok(ev != null && EnergyGuard.T_PARK_UP.equals(ev.type), "type=" + (ev == null ? "null" : ev.type));
-        if (ev != null) ok("驻车跳升".equals(ev.label), "label=" + ev.label);
+        ok(ev == null, "mid-SOC park jump outside window, got=" + (ev == null ? "null" : ev.type));
+        ok(g.outsideSkipped() == 1, "outsideSkipped=1");
 
-        // [10] 充电中掉电 75→70（充电趋势成立后）→ charge_down
-        System.out.println("[10] 充电中掉电 75→70");
+        // [10] v3.138：充电中掉电 75→70（SOC<90%）→ 窗口外不告警
+        System.out.println("[10] 充电中段掉电 75→70 在窗口外不告警");
         g = new EnergyGuard();
         for (int i = 0; i < 5; i++) g.onSample(s(i * 3000L, 74.0 + i * 0.05, 0));
         ev = g.onSample(s(15_000L, 70.0, 0));
-        ok(ev != null && EnergyGuard.T_CHARGE_DOWN.equals(ev.type), "type=" + (ev == null ? "null" : ev.type));
-        if (ev != null) ok("充电掉电".equals(ev.label), "label=" + ev.label);
+        ok(ev == null, "mid-charge drop outside window, got=" + (ev == null ? "null" : ev.type));
 
-        // [11] 满电平台 200s 后掉电 → 视为已停充，归为 park_down
+        // [11] 满电平台 200s 后掉电 → 视为已停充；100→97 既非充电窗口也非放电窗口
         System.out.println("[11] 平台超时后停充判定");
         g = new EnergyGuard();
         for (int i = 0; i < 5; i++) g.onSample(s(i * 3000L, 98.0 + i * 0.05, 0)); // charging
         for (int i = 1; i <= 70; i++) g.onSample(s((5 + i) * 3000L, 100.0, 0)); // 210s 平台
         ok(!g.charging(), "charging off after flat > 180s");
         ev = g.onSample(s(76 * 3000L, 97.0, 0));
-        ok(ev != null && EnergyGuard.T_PARK_DOWN.equals(ev.type), "type=" + (ev == null ? "null" : ev.type));
+        ok(ev == null, "post-flat drop outside both windows, got=" + (ev == null ? "null" : ev.type));
 
         // [12] 无效值：NaN / 120% 忽略且不破坏基线
         System.out.println("[12] 无效值忽略");
         g = new EnergyGuard();
+        g.setFullRange(true); // 全区间：便于验证基线保持
         g.onSample(s(0, 80.0, 0));
         ok(g.onSample(s(2000, Double.NaN, 0)) == null, "NaN ignored");
         ok(g.onSample(s(4000, 120.0, 0)) == null, "120% ignored");
@@ -141,6 +176,7 @@ public class TestEnergyGuard {
         // [13] 跳变后基线更新，后续正常样本不重复告警
         System.out.println("[13] 不重复告警");
         g = new EnergyGuard();
+        g.setFullRange(true);
         g.onSample(s(0, 90.0, 0));
         ev = g.onSample(s(3000, 86.0, 0));
         ok(ev != null, "first jump event");
@@ -153,33 +189,36 @@ public class TestEnergyGuard {
         System.out.println("[14] reset");
         g.reset();
         ok(g.onSample(s(0, 50.0, 0)) == null, "after reset first sample is baseline");
-        ok(Double.isNaN(g.lastSoc()) == false && g.lastSoc() == 50.0, "lastSoc=50");
+        ok(!Double.isNaN(g.lastSoc()) && g.lastSoc() == 50.0, "lastSoc=50");
+        ok(g.outsideSkipped() == 0, "outsideSkipped cleared by reset");
 
-
-        // [15] v3.137：车机 HZ_CHARGE_STATE 不再覆盖趋势推断（枚举语义无文档依据）
-        System.out.println("[15] 车机状态=1 不足以单独判定充电中");
+        // [15] v3.138：车机提示充电（枚举未验证）可激活充电窗口（趋势 OR 车机）
+        System.out.println("[15] 车机提示充电可激活充电窗口");
         g = new EnergyGuard();
-        EnergyGuard.Sample a1 = s(0, 50.0, 0); a1.chargeState = 1;
-        g.onSample(a1);
-        ok(!g.charging(), "vehicle hint alone does not set charging");
-        // SOC 无上升趋势时，即使车机说"充电中"也不采信
-        for (int i = 1; i <= 4; i++) {
-            EnergyGuard.Sample ax = s(i * 3000L, 50.0, 0); ax.chargeState = 1;
-            g.onSample(ax);
-        }
-        ok(!g.charging(), "still not charging without rising trend");
-        ok(g.chargeStateConflict(1), "conflict flagged for vehicle=1 vs trend=not charging");
+        g.onSample(sc(0, 95.0, 0, 1));
+        ok(!g.charging(), "trend alone not charging yet");
+        ok(g.chargeActive(1), "chargeActive by vehicle hint");
+        ev = g.onSample(sc(3000, 98.0, 0, 1));
+        ok(ev != null && EnergyGuard.T_CHARGE_UP.equals(ev.type),
+                "95→98 with vehicle hint alerts, got=" + (ev == null ? "null" : ev.type));
+        if (ev != null) ok(ev.window == EnergyGuard.WIN_CHARGE, "window=WIN_CHARGE");
 
-        // [16] v3.137：车机状态=3 也不能压制已成立的充电趋势
+        // [15b] 同样跳变但无趋势、无车机提示 → 窗口外不告警（证明并集缺一不可）
+        System.out.println("[15b] 无趋势无车机提示时 95→98 在窗口外");
+        g = new EnergyGuard();
+        g.onSample(s(0, 95.0, 0));
+        ev = g.onSample(s(3000, 98.0, 0));
+        ok(ev == null, "no hint + no trend → outside window, got=" + (ev == null ? "null" : ev.type));
+
+        // [16] v3.137 保留：车机状态不覆盖趋势推断，分歧被标注
         System.out.println("[16] 车机状态=3 不压制趋势推断");
         g = new EnergyGuard();
         for (int i = 0; i <= 5; i++) {
-            EnergyGuard.Sample b = s(i * 3000L, 20.0 + i * 0.02, 0); b.chargeState = 3;
-            g.onSample(b);
+            g.onSample(sc(i * 3000L, 90.0 + i * 0.02, 0, 3));
         }
         ok(g.charging(), "trend wins over unverified vehicle enum");
         ok(g.chargeStateConflict(3), "conflict flagged for vehicle=3 vs trend=charging");
-        EnergyGuard.Sample b6 = s(20_000, 25.0, 0); b6.chargeState = 3;
+        EnergyGuard.Sample b6 = sc(20_000, 95.0, 0, 3);
         ev = g.onSample(b6);
         ok(ev != null && EnergyGuard.T_CHARGE_UP.equals(ev.type), "charge_up by trend");
         if (ev != null) {
@@ -188,39 +227,73 @@ public class TestEnergyGuard {
             ok(ev.chargeStateConflict, "conflict recorded in event");
         }
 
-        // [16b] v3.137 冷却：同类（充电跳升）60s 内不重复
+        // [16b] 冷却：同类（驻车掉电）60s 内不重复
         System.out.println("[16b] 同类事件冷却");
         g = new EnergyGuard();
-        for (int i = 0; i <= 5; i++) g.onSample(s(i * 3000L, 50.0 + i * 0.02, 0));
-        ok(g.charging(), "charging by trend");
-        ev = g.onSample(s(18_000L, 55.0, 0));   // 首次充电跳升 → 告警
-        ok(ev != null, "first jump alerts");
-        // 冷却期内再来一次同类型跳升（仍需保持充电态）
-        for (int i = 1; i <= 4; i++) g.onSample(s(18_000L + i * 3000L, 55.0 + i * 0.02, 0));
-        ev = g.onSample(s(33_000L, 60.0, 0));   // 第二次充电跳升，应被冷却抑制
+        g.onSample(s(0, 18.0, 0));
+        ev = g.onSample(s(3000, 15.0, 0));   // 首次驻车掉电（放电窗口内）→ 告警
+        ok(ev != null && EnergyGuard.T_PARK_DOWN.equals(ev.type),
+                "first jump alerts, got=" + (ev == null ? "null" : ev.type));
+        g.onSample(s(6000, 14.9, 0));
+        ev = g.onSample(s(9000, 11.0, 0));   // 冷却期内同类型跳变 → 抑制
         ok(ev == null, "second same-type jump suppressed, got=" + (ev == null ? "null" : ev.type));
         // 冷却期（60s）过后再跳应恢复告警，并带上被抑制次数
-        for (int i = 1; i <= 5; i++) g.onSample(s(33_000L + i * 9000L, 60.0 + i * 0.02, 0));
-        ev = g.onSample(s(80_000L, 65.0, 0));
-        ok(ev != null, "alert resumes after cooldown");
+        for (int i = 1; i <= 17; i++) {
+            g.onSample(s(12_000L + i * 3000L, 10.9 - i * 0.02, 0)); // 慢漂移到 t=63000
+        }
+        ev = g.onSample(s(66_000L, 7.0, 0));
+        ok(ev != null, "alert resumes after cooldown, got=" + (ev == null ? "null" : ev.type));
         if (ev != null) {
             ok(ev.suppressedBefore >= 1, "suppressedBefore recorded, got=" + ev.suppressedBefore);
         }
 
-        // [17] 充电状态=1 但车辆在行驶 → 行驶场景优先
+        // [17] 充电状态=1 但车辆在行驶 → 行驶场景优先，且不进充电窗口
         System.out.println("[17] 行驶优先于充电状态");
         g = new EnergyGuard();
-        EnergyGuard.Sample c1 = s(0, 50.0, 40); c1.chargeState = 1;
-        EnergyGuard.Sample c2 = s(3000, 46.0, 40); c2.chargeState = 1;
-        g.onSample(c1);
-        ev = g.onSample(c2);
+        g.onSample(sc(0, 15.0, 40, 1));
+        ev = g.onSample(sc(3000, 11.0, 40, 1));
         ok(ev != null && EnergyGuard.T_DRIVE_DOWN.equals(ev.type), "drive_down priority");
+        if (ev != null) ok(ev.window == EnergyGuard.WIN_DISCHARGE, "window=WIN_DISCHARGE");
 
-        // [18] chargeState 未知(-1) → 回退旧趋势推断
+        // [18] chargeState 未知(-1) → 回退趋势推断
         System.out.println("[18] chargeState 未知回退趋势");
         g = new EnergyGuard();
         for (int i = 0; i < 6; i++) g.onSample(s(i * 3000L, 90.0 + i * 0.02, 0));
         ok(g.charging(), "fallback trend inference still works");
+
+        // [19] v3.138：全区间监测开关恢复 v3.137 行为
+        System.out.println("[19] 全区间监测恢复 v3.137 行为");
+        g = new EnergyGuard();
+        g.setFullRange(true);
+        ok(g.currentWindow() == EnergyGuard.WIN_FULL, "currentWindow=WIN_FULL");
+        g.onSample(s(0, 40.0, 0));
+        ev = g.onSample(s(3000, 43.0, 0));
+        ok(ev != null && EnergyGuard.T_PARK_UP.equals(ev.type),
+                "mid-SOC jump alerts under fullRange, got=" + (ev == null ? "null" : ev.type));
+        if (ev != null) ok(ev.window == EnergyGuard.WIN_FULL, "window=WIN_FULL");
+
+        // [20] 窗口标签与 currentWindow
+        System.out.println("[20] 窗口标签");
+        ok("窗口外".equals(EnergyGuard.windowLabel(EnergyGuard.WIN_NONE)), "label none");
+        ok(EnergyGuard.windowLabel(EnergyGuard.WIN_CHARGE).contains("90%"), "label charge has 90%");
+        ok("放电窗口".equals(EnergyGuard.windowLabel(EnergyGuard.WIN_DISCHARGE)), "label discharge");
+        ok("全区间".equals(EnergyGuard.windowLabel(EnergyGuard.WIN_FULL)), "label full");
+        g = new EnergyGuard();
+        ok(g.currentWindow() == EnergyGuard.WIN_NONE, "no baseline → WIN_NONE");
+        g.onSample(s(0, 15.0, 0));
+        ok(g.currentWindow() == EnergyGuard.WIN_DISCHARGE, "SOC 15 parked → WIN_DISCHARGE");
+        g.onSample(s(3000, 50.0, 0));
+        ok(g.currentWindow() == EnergyGuard.WIN_NONE, "SOC 50 parked → WIN_NONE");
+        g = new EnergyGuard();
+        g.onSample(s(0, 88.0, 0));
+        ok(g.currentWindow() == EnergyGuard.WIN_NONE, "SOC 88 parked not charging → WIN_NONE");
+        for (int i = 1; i <= 6; i++) g.onSample(s(i * 3000L, 88.0 + i * 0.05, 0));
+        ok(g.charging(), "charging by trend at 88%");
+        ok(g.currentWindow() == EnergyGuard.WIN_NONE, "charging below 90% → WIN_NONE");
+        for (int i = 7; i <= 60; i++) g.onSample(s(i * 3000L, 88.0 + i * 0.05, 0)); // 爬到 91.0
+        ok(g.lastSoc() >= 90.0, "soc reached 90+, got=" + g.lastSoc());
+        ok(g.currentWindow() == EnergyGuard.WIN_CHARGE, "charging ≥90% → WIN_CHARGE");
+
         System.out.println("\n==== RESULT: pass=" + pass + " fail=" + fail + " ====");
         if (fail > 0) System.exit(1);
     }

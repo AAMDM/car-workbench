@@ -22,11 +22,13 @@ import java.util.Locale;
  * v3.135 能量流异常监测：独立采样线程 + 告警（进程级，与 Activity 生死无关）。
  *
  * 接入方式与 TripRecorder 同款：AppCore.init() 调 init()（幂等）。
- *  - 采样：独立 HandlerThread("energy-guard")，常态 3s；检测到充电中 2s（跳变更密）。
+ *  - 采样：独立 HandlerThread("energy-guard")，窗口外 5s / 命中监测窗口 2s（跳变更密）。
  *    只读 SOC + 车速两个现有属性（getRawProp），不改 AIDL/引擎/工作流；
  *  - 判定：委托 EnergyGuard（纯 Java，可单测）；
  *  - 告警：写 energy_events.json + App 日志 + 系统通知（高优先级，点通知进 App）；
  *  - 关闭监测开关后零采样（零 IPC）。
+ *
+ * v3.138：监测窗口条件启动（充电 SOC≥90% / 放电 SOC≤20/25/30%），窗口外只跟踪不判定。
  */
 public final class EnergyMonitor {
 
@@ -34,8 +36,9 @@ public final class EnergyMonitor {
     private static final long P_SOC = 559941152L;   // HZ_STATE_CHARGE
     private static final long P_SPEED = 559941197L; // HZ_SPEED_STATUS
     private static final long P_CHARGE_STATE = 557843992L; // HZ_CHARGE_STATE 车机充电状态（v3.136）
-    private static final long TICK_MS = 3_000L;
-    private static final long TICK_CHARGING_MS = 2_000L;
+    /** v3.138：窗口外 5s（省电，窗口外本就不判定）/ 窗口内 2s（跳变更密） */
+    private static final long TICK_MS = 5_000L;
+    private static final long TICK_IN_WINDOW_MS = 2_000L;
 
     private static final String CH_ID = "energy_alert";
     private static final int NOTI_ID = 0x454E; // "EN"
@@ -59,6 +62,9 @@ public final class EnergyMonitor {
         }
         appCtx = c.getApplicationContext();
         guard = new EnergyGuard();
+        // v3.138：应用持久化的监测窗口配置
+        guard.setDischargeMaxSoc(EnergyStore.dischargeSoc(appCtx));
+        guard.setFullRange(EnergyStore.fullRange(appCtx));
         synchronized (sEvents) {
             sEvents.clear();
             sEvents.addAll(EnergyStore.load(appCtx));
@@ -71,7 +77,13 @@ public final class EnergyMonitor {
         handler = new Handler(thread.getLooper());
         handler.postDelayed(sTick, 1500L);
         AppCore.log(LOG + "已启动（监测=" + (EnergyStore.enabled(appCtx) ? "开" : "关")
+                + "，放电窗口阈值 " + fmtPct(EnergyStore.dischargeSoc(appCtx))
+                + "，全区间=" + (EnergyStore.fullRange(appCtx) ? "开" : "关")
                 + "，历史事件 " + sEvents.size() + " 条）");
+    }
+
+    private static String fmtPct(double v) {
+        return String.format(Locale.US, "%.0f%%", v);
     }
 
     private static final Runnable sTick = new Runnable() {
@@ -84,8 +96,9 @@ public final class EnergyMonitor {
             }
             final Handler h = handler;
             if (h != null) {
-                // v3.137：采样频率仅由 SOC 趋势推断的充电态决定（不再受未验证枚举影响）
-                long next = (guard != null && guard.charging()) ? TICK_CHARGING_MS : TICK_MS;
+                // v3.138：命中监测窗口才加密采样（2s），窗口外 5s（窗口外本就不判定，省电）
+                long next = (guard != null && guard.currentWindow() != EnergyGuard.WIN_NONE)
+                        ? TICK_IN_WINDOW_MS : TICK_MS;
                 h.postDelayed(this, next);
             }
         }
@@ -107,13 +120,14 @@ public final class EnergyMonitor {
         s.wall = System.currentTimeMillis();
         s.soc = readFloat(b, P_SOC);
         s.speedKmh = readFloat(b, P_SPEED);
-        // v3.137：HZ_CHARGE_STATE 枚举语义无文档依据，仅作佐证（不再驱动采样频率与场景判定）
+        // v3.137：HZ_CHARGE_STATE 枚举语义无文档依据，仅作佐证
+        // v3.138：额外用于「充电窗口激活」的并集判断（避免充电末段平台期趋势失效导致漏报）
         int cs = readInt(b, P_CHARGE_STATE);
         s.chargeState = cs;
         if (cs != lastChargeState) {
             lastChargeState = cs;
             AppCore.log(LOG + "车机 HZ_CHARGE_STATE 原值=" + cs
-                    + "（枚举语义未验证，仅作佐证；场景判定以 SOC 趋势为主）");
+                    + "（枚举语义未验证，仅作佐证；充电态=趋势 OR 车机提示）");
         }
         if (guard.chargeStateConflict(cs)) {
             AppCore.log(LOG + "注意：车机充电状态(" + cs + ")与 SOC 趋势推断("
@@ -123,7 +137,14 @@ public final class EnergyMonitor {
         if (!Double.isNaN(s.soc)) {
             lastSoc = s.soc;
         }
+        int winBefore = guard.currentWindow();
         EnergyGuard.Event ev = guard.onSample(s);
+        int winAfter = guard.currentWindow();
+        if (winAfter != winBefore) {
+            AppCore.log(LOG + "监测窗口切换：" + EnergyGuard.windowLabel(winBefore)
+                    + " → " + EnergyGuard.windowLabel(winAfter)
+                    + "（SOC " + (Double.isNaN(s.soc) ? "—" : fmtPct(s.soc)) + "）");
+        }
         if (ev != null) {
             onEvent(ev);
         }
@@ -143,7 +164,8 @@ public final class EnergyMonitor {
         if (ev.suppressedBefore > 0) {
             msg += "（此前 " + ev.suppressedBefore + " 次同类跳变在冷却期内未重复告警）";
         }
-        AppCore.log(LOG + "异常 " + msg + " [" + ev.context + "]"
+        AppCore.log(LOG + "异常 " + msg + " [" + ev.context + " · "
+                + EnergyGuard.windowLabel(ev.window) + "]"
                 + (ev.chargeStateConflict ? " · 车机充电状态分歧(原值=" + ev.chargeStateRaw + ")" : ""));
         notifyAlert(msg, ev);
     }
@@ -244,6 +266,48 @@ public final class EnergyMonitor {
 
     public static boolean isCharging() {
         return guard != null && guard.charging();
+    }
+
+    /** v3.138：当前所处监测窗口（WIN_NONE / WIN_CHARGE / WIN_DISCHARGE / WIN_FULL）。 */
+    public static int currentWindow() {
+        return guard != null ? guard.currentWindow() : EnergyGuard.WIN_NONE;
+    }
+
+    /** v3.138：放电监测窗口阈值（20/25/30）。 */
+    public static double dischargeSoc(Context c) {
+        return EnergyStore.dischargeSoc(c.getApplicationContext());
+    }
+
+    /** v3.138：设置放电监测窗口阈值（仅接受 20/25/30，非法值忽略）。 */
+    public static void setDischargeSoc(Context c, double v) {
+        Context ac = c.getApplicationContext();
+        EnergyStore.setDischargeSoc(ac, v);
+        double now = EnergyStore.dischargeSoc(ac);
+        if (guard != null) {
+            guard.setDischargeMaxSoc(now);
+        }
+        AppCore.log(LOG + "放电监测窗口阈值设为 " + fmtPct(now));
+    }
+
+    /** v3.138：全区间监测开关（true=不限窗口，恢复 v3.137 行为）。 */
+    public static boolean fullRange(Context c) {
+        return EnergyStore.fullRange(c.getApplicationContext());
+    }
+
+    public static void setFullRange(Context c, boolean on) {
+        Context ac = c.getApplicationContext();
+        EnergyStore.setFullRange(ac, on);
+        if (guard != null) {
+            guard.setFullRange(on);
+        }
+        AppCore.log(LOG + "全区间监测已" + (on ? "开启（不限 SOC 窗口）" : "关闭（仅充电≥"
+                + fmtPct(EnergyGuard.CHARGE_WINDOW_MIN_SOC) + " / 放电≤"
+                + fmtPct(EnergyStore.dischargeSoc(ac)) + " 窗口）"));
+    }
+
+    /** v3.138：因落在监测窗口外而未判定的跳变次数（诊断用）。 */
+    public static int outsideSkipped() {
+        return guard != null ? guard.outsideSkipped() : 0;
     }
 
     public static double currentSoc() {

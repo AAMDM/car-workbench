@@ -174,23 +174,26 @@ public class TestTripEngine {
         ok(t11 != null && "odo".equals(t11.distanceSource), "source=odo (km) got=" + (t11 == null ? "null" : t11.distanceSource));
         if (t11 != null) near(t11.distanceKm, 0.46667, 0.02, "odo km distance");
 
-        // (b) ODO 单位 0.1km
+        // (b) v3.139：ODO 读数不是 km（例如 0.1km 精度的 123450）→ 不再猜测单位，
+        //     与积分偏差过大应回退积分（单位已由外部真机资料确认为 km）
         e = new TripEngine(); e.setCapacityKwh(40);
         for (long t = 0; t <= 30_000; t += 2000) {
             e.onSample(so(t, 60, 80, 123450.0 + 10.0 * 60.0 * Math.max(0, t - 2000) / 3_600_000.0));
         }
         t11 = e.forceEnd(32_000, 1_032_000);
-        ok(t11 != null && "odo".equals(t11.distanceSource), "source=odo (0.1km) got=" + (t11 == null ? "null" : t11.distanceSource));
-        if (t11 != null) near(t11.distanceKm, 0.46667, 0.02, "odo 0.1km distance");
+        ok(t11 != null && "integral".equals(t11.distanceSource),
+                "non-km odo rejected, src=" + (t11 == null ? "null" : t11.distanceSource));
+        if (t11 != null) near(t11.distanceKm, 0.46667, 0.02, "non-km odo keeps integral");
 
-        // (c) ODO 单位 m
+        // (c) v3.139：米制读数同样不再被猜测接受
         e = new TripEngine(); e.setCapacityKwh(40);
         for (long t = 0; t <= 30_000; t += 2000) {
             e.onSample(so(t, 60, 80, 12345000.0 + 1000.0 * 60.0 * Math.max(0, t - 2000) / 3_600_000.0));
         }
         t11 = e.forceEnd(32_000, 1_032_000);
-        ok(t11 != null && "odo".equals(t11.distanceSource), "source=odo (m) got=" + (t11 == null ? "null" : t11.distanceSource));
-        if (t11 != null) near(t11.distanceKm, 0.46667, 0.02, "odo m distance");
+        ok(t11 != null && "integral".equals(t11.distanceSource),
+                "meter odo rejected, src=" + (t11 == null ? "null" : t11.distanceSource));
+        if (t11 != null) near(t11.distanceKm, 0.46667, 0.02, "meter odo keeps integral");
 
         // (d) ODO 与积分严重不符（+50km / 0.47km）：回退积分
         e = new TripEngine(); e.setCapacityKwh(40);
@@ -246,14 +249,14 @@ public class TestTripEngine {
         ok("soc".equals(ts.energySource), "energySource=soc fallback");
         near(ts.energyKwh, 4.0, 0.001, "soc energy 4.0kWh");
 
-        // [13] v3.137 ODO 单位判定：按绝对值量级 + 合理性区间，不再与积分"取最接近"
-        System.out.println("[13] ODO 单位量级判定");
-        // 真实单位 0.1km：总里程 50000.0(0.1km)=5000km，跑 10km → raw=100
+        // [13] v3.139 ODO 采信判定：单位固定 km，只做正向/量级/合理性三重校验
+        System.out.println("[13] ODO 采信判定（单位固定 km）");
+        // 读数非 km（0.1km 精度：总里程 50000.0，跑 10km → raw=100）→ 与积分偏差过大，不采信
         TripEngine.Trip o1 = new TripEngine.Trip();
         o1.odoStart = 50000.0; o1.odoEnd = 50100.0; o1.distanceKm = 10.0;
         TripEngine.resolveOdo(o1);
-        ok("odo".equals(o1.distanceSource), "0.1km unit resolved, src=" + o1.distanceSource);
-        near(o1.distanceKm, 10.0, 0.01, "odo 10.0km");
+        ok("integral".equals(o1.distanceSource), "non-km reading rejected, src=" + o1.distanceSource);
+        near(o1.distanceKm, 10.0, 0.01, "kept integral 10.0km");
 
         // 真实单位 km：总里程 5000km，跑 10km → raw=10
         TripEngine.Trip o2 = new TripEngine.Trip();
@@ -288,6 +291,35 @@ public class TestTripEngine {
         r1.finalizeDerived();
         ok(r1.energyKwh < 0, "net regen keeps negative, got=" + r1.energyKwh);
         near(r1.energyKwh, -2.0, 0.001, "regen -2.0kWh");
+
+        // [15] v3.140 电池容量解析（修正量级猜测导致的错误大值/小值）
+        System.out.println("[15] 电池容量解析");
+        // (a) 标准 Wh：40000Wh → 40kWh（无交叉校验）
+        near(TripEngine.parseCapacityKwh(40000.0, Double.NaN, Double.NaN), 40.0, 0.01, "40000Wh→40kWh");
+        // (b) 真实容量 40.17：40170Wh → 40.17kWh
+        near(TripEngine.parseCapacityKwh(40170.0, Double.NaN, Double.NaN), 40.17, 0.01, "40170Wh→40.17kWh");
+        // (c) 旧版会误判的原值：401.7（0.1kWh单位）→ 无交叉校验时不猜，NaN
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(401.7, Double.NaN, Double.NaN)), "401.7 raw rejected (no cross)");
+        // (d) Ah 值 110 → 无交叉校验时不猜，NaN（旧版会当 110kWh 再 clamp 成 110）
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(110.0, Double.NaN, Double.NaN)), "110(Ah) raw rejected");
+        // (e) 超上限/过低 → NaN
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(999999.0, Double.NaN, Double.NaN)), "too large rejected");
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(30.0, Double.NaN, Double.NaN)), "too small rejected");
+        // (f) 交叉校验：level=20000Wh, SOC=50% → 总 40000Wh；raw=40000 → 40kWh
+        near(TripEngine.parseCapacityKwh(40000.0, 20000.0, 50.0), 40.0, 0.01, "cross Wh: 40000/20000/50%→40kWh");
+        // (g) 交叉校验下 kWh 直给：raw=40, level=20000, SOC=50% → 40kWh
+        near(TripEngine.parseCapacityKwh(40.0, 20000.0, 50.0), 40.0, 0.01, "cross kWh-direct: 40→40kWh");
+        // (h) 交叉校验：raw 与真值矛盾（level=20000/50%=40000Wh, raw=401.7）→ 不采信
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(401.7, 20000.0, 50.0)), "cross mismatch 401.7 rejected");
+        // (i) SOC=100 满电边界：此时 level 应=总容量，raw=40000/level=40000 → 40kWh
+        near(TripEngine.parseCapacityKwh(40000.0, 40000.0, 100.0), 40.0, 0.01, "soc=100 full, 40000/40000→40kWh");
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(40000.0, 20000.0, 100.0)), "soc=100 but level mismatch rejected");
+        // (j) level 读不到（增程车可能无 EV_BATTERY_LEVEL）→ 严格 Wh 路径仍可用
+        near(TripEngine.parseCapacityKwh(40170.0, Double.NaN, 55.0), 40.17, 0.01, "no level, raw Wh ok");
+        // (k) 区间边界：150000Wh→150kWh、10000Wh→10kWh；150001Wh→NaN
+        near(TripEngine.parseCapacityKwh(150000.0, Double.NaN, Double.NaN), 150.0, 0.01, "150000Wh→150kWh");
+        near(TripEngine.parseCapacityKwh(10000.0, Double.NaN, Double.NaN), 10.0, 0.01, "10000Wh→10kWh");
+        ok(Double.isNaN(TripEngine.parseCapacityKwh(150001.0, Double.NaN, Double.NaN)), "150001Wh rejected");
 
         System.out.println("\n==== RESULT: pass=" + pass + " fail=" + fail + " ====");
         if (fail > 0) System.exit(1);
