@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 规则编辑对话框（P4）：触发（比较符+值/区间）+ 条件两行 + 动作三槽（延时→写入）+ 重试 -->
+<!-- 规则编辑对话框（v3.98 动态行版）：
+     触发（类别+比较符+值/区间）+ 条件（llConds 动态行）+ 动作（llActs 动态行，延时→写入）
+     + 分支判断（cbBranch 展开 llBranch：分支条件/那么/否则）
+     + 场景规则（cbScene 展开 llXScene：退出动作 llXActs）+ 重试/冷却
+     说明：本文件在上游 v3.94~v3.109 期间未随代码提交（RuleUi 已按动态行构建，
+     仓库里的还是 v3.7x 静态 2 条件 3 动作槽老版），此处按 RuleUi 实际引用补齐。 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
@@ -151,354 +156,180 @@
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
+        <!-- v3.94 条件（动态行） -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="条件1（执行前检查当前值，选「无条件」跳过）"
+            android:text="条件（全部满足才执行；不配置=无条件）"
             android:textSize="11sp"
             android:textColor="@color/text_quaternary" />
 
         <LinearLayout
+            android:id="@+id/llConds"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="4dp">
+            android:orientation="vertical"
+            android:layout_marginTop="4dp" />
 
-            <Spinner
-                android:id="@+id/spCond1"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:background="@drawable/shape_input" />
+        <Button
+            android:id="@+id/btnAddCond"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginBottom="8dp"
+            android:text="＋ 添加条件"
+            android:textSize="12sp"
+            android:textColor="@color/text_primary" />
 
-            <Spinner
-                android:id="@+id/spCondOp1"
-                android:layout_width="92dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
+        <!-- v3.94 动作（动态行，不限条数） -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="动作（按顺序执行，每行先延时再写入）"
+            android:textSize="11sp"
+            android:textColor="@color/text_quaternary" />
+
+        <CheckBox
+            android:id="@+id/cbPlayLoop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="播放动作循环"
+            android:textSize="12sp"
+            android:textColor="@color/text_primary" />
 
         <LinearLayout
+            android:id="@+id/llActs"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:orientation="vertical" />
 
-            <EditText
-                android:id="@+id/etCondVal1"
-                android:layout_width="0dp"
+        <Button
+            android:id="@+id/btnAddAct"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginBottom="8dp"
+            android:text="＋ 添加动作"
+            android:textSize="12sp"
+            android:textColor="@color/text_primary" />
+
+        <!-- v3.98 分支判断 -->
+        <CheckBox
+            android:id="@+id/cbBranch"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="分支判断（条件满足走「那么」，否则走「否则」；勾选后主干动作可留空）"
+            android:textSize="12sp"
+            android:textColor="@color/text_primary" />
+
+        <LinearLayout
+            android:id="@+id/llBranch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:inputType="numberSigned"
-                android:imeOptions="actionNext"
-                android:hint="条件1的值（如 1=P档）"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="8dp" />
-
-            <Spinner
-                android:id="@+id/spCondEnum1"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="条件2（可选，与条件1同时满足才执行）"
-            android:textSize="11sp"
-            android:textColor="@color/text_quaternary" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="4dp">
-
-            <Spinner
-                android:id="@+id/spCond2"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:background="@drawable/shape_input" />
-
-            <Spinner
-                android:id="@+id/spCondOp2"
-                android:layout_width="92dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
-
-            <EditText
-                android:id="@+id/etCondVal2"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:inputType="numberSigned"
-                android:imeOptions="actionNext"
-                android:hint="条件2的值（不使用条件2时忽略）"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="8dp" />
-
-            <Spinner
-                android:id="@+id/spCondEnum2"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="动作序列（按序执行；选「（无）」的槽跳过）"
-            android:textSize="11sp"
-            android:textColor="@color/text_quaternary" />
-
-        <!-- 动作槽 1 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="2dp">
-
-            <EditText
-                android:id="@+id/etDelay1"
-                android:layout_width="90dp"
-                android:layout_height="38dp"
-                android:inputType="number"
-                android:imeOptions="actionNext"
-                android:hint="延时ms"
+                android:text="分支条件（至少一个）"
                 android:textSize="11sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="6dp" />
+                android:textColor="@color/text_quaternary" />
 
-            <Spinner
-                android:id="@+id/spActCat1"
-                android:layout_width="110dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-
-            <Spinner
-                android:id="@+id/spAct1"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
-
-            <EditText
-                android:id="@+id/etActVal1"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:id="@+id/llBConds"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:inputType="numberSigned"
-                android:imeOptions="actionNext"
-                android:hint="动作1写入值"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="8dp" />
-
-            <Spinner
-                android:id="@+id/spActEnum1"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
+                android:orientation="vertical" />
 
             <Button
-                android:id="@+id/btnBrowse1"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:text="浏览"
+                android:id="@+id/btnAddBCond"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginBottom="4dp"
+                android:text="＋ 添加分支条件"
                 android:textSize="12sp"
-                android:visibility="gone"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="那么（条件满足时执行，至少一个动作）"
+                android:textSize="11sp"
+                android:textColor="@color/text_quaternary" />
+
+            <LinearLayout
+                android:id="@+id/llBThen"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/btnAddBThen"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_marginBottom="4dp"
+                android:text="＋ 添加那么动作"
+                android:textSize="12sp"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="否则（条件不满足时执行，可留空）"
+                android:textSize="11sp"
+                android:textColor="@color/text_quaternary" />
+
+            <LinearLayout
+                android:id="@+id/llBElse"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/btnAddBElse"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:text="＋ 添加否则动作"
+                android:textSize="12sp"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
-        <!-- 动作槽 2 -->
-        <LinearLayout
-            android:layout_width="match_parent"
+        <!-- v3.64 场景规则（退出动作） -->
+        <CheckBox
+            android:id="@+id/cbScene"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="2dp">
-
-            <EditText
-                android:id="@+id/etDelay2"
-                android:layout_width="90dp"
-                android:layout_height="38dp"
-                android:inputType="number"
-                android:imeOptions="actionNext"
-                android:hint="延时ms"
-                android:textSize="11sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="6dp" />
-
-            <Spinner
-                android:id="@+id/spActCat2"
-                android:layout_width="110dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-
-            <Spinner
-                android:id="@+id/spAct2"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
+            android:text="场景规则（进入执行上面动作，退出执行下面的退出动作，至少配一个）"
+            android:textSize="12sp"
+            android:textColor="@color/text_primary" />
 
         <LinearLayout
+            android:id="@+id/llXScene"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
+            android:orientation="vertical"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
 
-            <EditText
-                android:id="@+id/etActVal2"
-                android:layout_width="0dp"
+            <TextView
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:inputType="numberSigned"
-                android:imeOptions="actionNext"
-                android:hint="动作2写入值（不用此槽则忽略）"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="8dp" />
+                android:text="退出动作（离开场景时执行，如「停止播放」）"
+                android:textSize="11sp"
+                android:textColor="@color/text_quaternary" />
 
-            <Spinner
-                android:id="@+id/spActEnum2"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
+            <LinearLayout
+                android:id="@+id/llXActs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
 
             <Button
-                android:id="@+id/btnBrowse2"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:text="浏览"
+                android:id="@+id/btnAddXAct"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:text="＋ 添加退出动作"
                 android:textSize="12sp"
-                android:visibility="gone"
-                android:textColor="@color/text_primary" />
-        </LinearLayout>
-
-        <!-- 动作槽 3 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="2dp">
-
-            <EditText
-                android:id="@+id/etDelay3"
-                android:layout_width="90dp"
-                android:layout_height="38dp"
-                android:inputType="number"
-                android:imeOptions="actionNext"
-                android:hint="延时ms"
-                android:textSize="11sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="6dp" />
-
-            <Spinner
-                android:id="@+id/spActCat3"
-                android:layout_width="110dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-
-            <Spinner
-                android:id="@+id/spAct3"
-                android:layout_width="0dp"
-                android:layout_height="38dp"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
-
-            <EditText
-                android:id="@+id/etActVal3"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:inputType="numberSigned"
-                android:imeOptions="actionDone"
-                android:hint="动作3写入值（不用此槽则忽略）"
-                android:textSize="13sp"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_quaternary"
-                android:background="@drawable/shape_input"
-                android:padding="8dp" />
-
-            <Spinner
-                android:id="@+id/spActEnum3"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/shape_input" />
-
-            <Button
-                android:id="@+id/btnBrowse3"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:layout_marginStart="4dp"
-                android:text="浏览"
-                android:textSize="12sp"
-                android:visibility="gone"
                 android:textColor="@color/text_primary" />
         </LinearLayout>
 
