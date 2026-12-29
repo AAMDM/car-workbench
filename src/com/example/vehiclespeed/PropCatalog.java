@@ -19,6 +19,10 @@ public final class PropCatalog {
     public static final int DOMAIN_KEY = 3;
     /** v1.47 TTS 域：车机语音播报（App 绑定思必驰 AISpeechServices 执行） */
     public static final int DOMAIN_TTS = 4;
+    /** v3.68 媒体域：媒体控制（下一曲/上一曲/播放暂停，引擎派发媒体键） */
+    public static final int DOMAIN_MEDIA = 5;
+    /** v3.106 应用域：打开/关闭第三方应用（伪条目，audioSet 携带包名） */
+    public static final int DOMAIN_APP = 6;
 
     /** v1.37 编辑器分类（类别 -> 项目 两级联动） */
     public static final String G_VEH = "车辆控制";
@@ -72,6 +76,16 @@ public final class PropCatalog {
 
         public boolean isKey() {
             return domain == DOMAIN_KEY;
+        }
+
+        /** v3.68 媒体控制条目（无参数，method 在 audioSet：next/prev/playpause） */
+        public boolean isMediaCtrl() {
+            return domain == DOMAIN_MEDIA;
+        }
+
+        /** v3.106 打开/关闭应用条目（包名在 audioSet，name 前缀 app_/kill_ 区分） */
+        public boolean isApp() {
+            return domain == DOMAIN_APP;
         }
 
         public String hex() {
@@ -200,6 +214,16 @@ public final class PropCatalog {
             new Entry("[媒]本地播放音频", "LOCAL_PLAY", 0L, 0,
                     false, "1=媒体,5=提示",
                     DOMAIN_PLAY, null, null),
+            // ---- v3.68 媒体控制（无参数，method 走 audioSet：next/prev/playpause）----
+            new Entry("[媒]下一曲", "MEDIA_NEXT", 0L, 0,
+                    false, null,
+                    DOMAIN_MEDIA, "next", null),
+            new Entry("[媒]上一曲", "MEDIA_PREV", 0L, 0,
+                    false, null,
+                    DOMAIN_MEDIA, "prev", null),
+            new Entry("[媒]播放/暂停", "MEDIA_PLAYPAUSE", 0L, 0,
+                    false, null,
+                    DOMAIN_MEDIA, "playpause", null),
             // ---- TTS 域（v1.47：车机语音播报，App 绑定思必驰语音服务执行）----
             // 值框填播报文本；优先级走快选（0=P0 最高 ~ 3=P3，对应 PrioritySpeakInfo.PRIORITY_V2_*）
             new Entry("[语]TTS语音播报", "VOICE_TTS", 0L, 0,
@@ -222,7 +246,7 @@ public final class PropCatalog {
         if (e.isKey()) {
             return G_KEY;
         }
-        if (e.isPlay() || e.isTts()) {
+        if (e.isPlay() || e.isTts() || e.isMediaCtrl() || e.isApp()) {
             return G_MEDIA;
         }
         if (e.isAudio()) {

@@ -43,6 +43,8 @@ public final class AppCore {
         startWatchdog(); // v3.43：引擎看门狗（进程级，init 幂等调用一次）
         GearLink.init(sCtx); // v3.46：记录仪档位联动恢复（prefs 开 → 常驻登记订阅）
         DcPStop.init(sCtx); // v3.56：P档自动停录恢复（手动录制防忘关，与联动互斥）
+        TripRecorder.init(sCtx); // v3.134：行车行程记录采样（进程级，幂等）
+        EnergyMonitor.init(sCtx); // v3.135：能量流 SOC 跳电监测（进程级，幂等）
     }
 
     public static android.content.Context ctx() {
