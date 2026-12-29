@@ -35,8 +35,68 @@ public class EvdevKeyMonitor {
     private static final int EVENT_SIZE = 24;
 
     private volatile boolean running;
+    private volatile boolean grabbed;
     private Thread thread;
     private FileInputStream fis;
+
+    /**
+     * v3.68 按键独占（EVIOCGRAB）：抢到后系统 InputReader 收不到该设备事件。
+     * v3.74 起该功能已在规则引擎侧下线（调用点恒传 false 仅做释放），
+     * 这里保留实现以兼容既有调用：无监听/无 fd 时视为无需操作，返回 null。
+     *
+     * @return null=成功；非 null=错误描述（调用方仅记录日志）
+     */
+    public synchronized String setGrab(boolean grab) {
+        if (grabbed == grab) {
+            return null;
+        }
+        if (!running || fis == null) {
+            grabbed = grab; // 未在监听：无 fd 可抓取，仅同步状态
+            return null;
+        }
+        int fd = fdOf(fis);
+        if (fd < 0) {
+            return "取 fd 失败";
+        }
+        // EVIOCGRAB = _IOW('E', 0x90, int)
+        final int EVIOCGRAB = 0x40044590;
+        try {
+            Class<?> libcore = Class.forName("libcore.io.Libcore");
+            Object os = libcore.getField("os").get(null);
+            java.lang.reflect.Method m = os.getClass()
+                    .getMethod("ioctlInt", java.io.FileDescriptor.class,
+                            int.class, int.class);
+            Object r = m.invoke(os, fis.getFD(), EVIOCGRAB, grab ? 1 : 0);
+            if (r instanceof Integer && ((Integer) r) < 0) {
+                return "ioctl(EVIOCGRAB) 失败: " + r;
+            }
+        } catch (Throwable t) {
+            return "EVIOCGRAB 不可用: " + t;
+        }
+        grabbed = grab;
+        return null;
+    }
+
+    /** 从 FileDescriptor 取裸 fd（隐藏字段，走反射） */
+    private static int fdOf(FileInputStream in) {
+        try {
+            java.io.FileDescriptor fd = in.getFD();
+            java.lang.reflect.Field f = java.io.FileDescriptor.class
+                    .getDeclaredField("descriptor");
+            f.setAccessible(true);
+            Object v = f.get(fd);
+            if (v instanceof Integer) {
+                return (Integer) v;
+            }
+            java.lang.reflect.Method g = java.io.FileDescriptor.class
+                    .getDeclaredMethod("getInt$");
+            g.setAccessible(true);
+            Object v2 = g.invoke(fd);
+            return v2 instanceof Integer ? (Integer) v2 : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
 
     /**
      * 启动监听（幂等：已运行直接成功）。
@@ -96,6 +156,7 @@ public class EvdevKeyMonitor {
     /** 停止监听（关闭流以解除阻塞 read） */
     public synchronized void stop() {
         running = false;
+        grabbed = false; // 关流即释放独占（fd 关闭时内核自动解除 EVIOCGRAB）
         if (fis != null) {
             try {
                 fis.close();

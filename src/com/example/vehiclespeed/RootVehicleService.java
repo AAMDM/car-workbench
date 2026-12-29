@@ -68,6 +68,9 @@ public class RootVehicleService extends BridgeBinder {
                 Trace.write("onTts -> " + text + " prio=" + prio + " -> " + r);
                 return r != null && r.contains("\"ok\":true");
             });
+            // v3.141：注入引擎 → App 同步出口（开关取反/外放真值/stopplay）。
+            // 缺失该注入会导致规则取反后 App 快捷卡状态与车机真值相反。
+            e.setNotifySink(this::pushToApp);
             String r = e.start();
             Trace.write("RuleEngine auto-start -> " + r);
         } catch (Throwable t) {
