@@ -71,44 +71,11 @@ public final class PavasCtl {
     }
 
     /**
-     * 解析 tinymix 输出：取最后一个非空行的最后一个 token。
-     * 兼容三种打印：纯数字（0~3）、枚举名（Off/Media/... 或 关/媒体外放/...）。
+     * 解析 tinymix 输出：委托纯 Java 的 PavasValue.parse（v3.141：越界枚举值返回 -1，
+     * 不再 clamp 成 3=麦克风外放或 0=关，避免把无效真值当成有效外放模式）。
      */
     static int parse(String out) {
-        if (out == null) {
-            return -1;
-        }
-        String last = "";
-        for (String raw : out.split("\n")) {
-            String line = raw.trim();
-            if (!line.isEmpty()) {
-                last = line;
-            }
-        }
-        if (last.isEmpty()) {
-            return -1;
-        }
-        String[] tok = last.split("\\s+");
-        String tail = tok[tok.length - 1];
-        try {
-            return clamp(Integer.parseInt(tail));
-        } catch (Throwable ignored) {
-        }
-        String low = tail.toLowerCase();
-        if (low.contains("off") || low.contains("none") || low.contains("关")) {
-            return 0;
-        }
-        if (low.contains("media") || low.contains("媒体")) {
-            return 1;
-        }
-        if (low.contains("prompt") || low.contains("notify") || low.contains("tip")
-                || low.contains("提示")) {
-            return 2;
-        }
-        if (low.contains("mic") || low.contains("麦克")) {
-            return 3;
-        }
-        return -1;
+        return PavasValue.parse(out);
     }
 
     /** tinymix 可执行文件路径（app_process 环境下 PATH 不一定含 /vendor/bin） */

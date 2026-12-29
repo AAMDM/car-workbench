@@ -45,6 +45,7 @@ public final class AppCore {
         DcPStop.init(sCtx); // v3.56：P档自动停录恢复（手动录制防忘关，与联动互斥）
         TripRecorder.init(sCtx); // v3.134：行车行程记录采样（进程级，幂等）
         EnergyMonitor.init(sCtx); // v3.135：能量流 SOC 跳电监测（进程级，幂等）
+        PropCapture.init(sCtx); // C6：属性标定录制（默认关闭，开启才订阅）
     }
 
     public static android.content.Context ctx() {
@@ -100,6 +101,20 @@ public final class AppCore {
     public static final IVehicleEventCallback eventCb = new IVehicleEventCallback.Stub() {
         @Override
         public void onEvent(String json) {
+            // v3.141：引擎取反/外放同步消息（{"t":"qk",...}）不走 HAL 属性事件链，
+            // 直接同步 App 快捷卡状态与播放器，避免订阅计数被污染或状态取反漂移
+            if (json != null && json.contains("\"t\":\"qk\"")) {
+                try {
+                    QuickOps.onEngineSync(sCtx, json);
+                } catch (Throwable ignore) {
+                }
+                return;
+            }
+            // C6：属性标定录制（默认关闭，开启时仅白名单属性落盘；不影响其他事件消费）
+            try {
+                PropCapture.onEvent(sCtx, json);
+            } catch (Throwable ignore) {
+            }
             // v3.46：档位联动（进程级直调，不经 UI sink）——
             // 订阅合并里含 gearlink 的 557844012 时才解析到值，盲区拦截/Activity 生死不影响
             try {

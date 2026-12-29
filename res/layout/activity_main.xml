@@ -228,6 +228,32 @@
                 android:background="@drawable/nav_item"
                 android:textColor="@color/nav_text" />
 
+            <!-- C1/C2/C5 用车洞察 -->
+            <TextView
+                android:id="@+id/navInsight"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="洞察"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <!-- C3/C4/C6 数据与配置工具 -->
+            <TextView
+                android:id="@+id/navDataTools"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="数据"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
             <TextView
                 android:id="@+id/navQuad"
                 android:layout_width="match_parent"
@@ -2387,6 +2413,38 @@
 
                 <LinearLayout
                     android:id="@+id/llEnergy"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页17：用车洞察（C1/C2/C5，内容由 InsightsPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageInsight"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llInsight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页18：数据与配置工具（C3/C4/C6，内容由 LedgerToolsPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageDataTools"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llDataTools"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
