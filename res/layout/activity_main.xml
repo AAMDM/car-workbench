@@ -1897,7 +1897,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="手机连车机同一 Wi-Fi（手机热点即可），扫码后用浏览器访问：可浏览车机内置存储/U盘/Sentry 录像，下载与上传。"
+                    android:text="手机连车机同一 Wi-Fi（手机热点即可），扫码后用浏览器访问：可浏览车机内置存储/U盘/Sentry 录像，下载与上传；「上传壁纸」直接存入 Download/Bizhi。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -1907,6 +1907,13 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="开启互传" />
+
+                <Button
+                    android:id="@+id/btnShareWallpaper"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="壁纸互传（手机传到 Download/Bizhi）" />
 
                 <ImageView
                     android:id="@+id/ivShareQr"
