@@ -75,7 +75,7 @@ public final class ConfigSnapshotStore {
         File base = dir(c).getCanonicalFile();
         File f = new File(base, name).getCanonicalFile();
         if (!f.getPath().startsWith(base.getPath() + File.separator)) {
-            throw new java.io.SecurityException("快照路径越界");
+            throw new SecurityException("快照路径越界");
         }
         return f;
     }

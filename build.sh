@@ -3,17 +3,20 @@
 # 工具链: aapt2 + aidl + javac + d8 + zipalign + apksigner
 set -e
 
-SDK=/opt/android-sdk
-BT=$SDK/build-tools/android-37.0
-PLAT=$SDK/platforms/android-11
+SDK=${SDK:-/opt/android-sdk}
+BT=${BT:-$SDK/build-tools/android-37.0}
+PLAT=${PLAT:-$SDK/platforms/android-11}
+# Windows SDK 提供 .bat 启动器，Linux/macOS 提供无后缀脚本
+D8_BIN="$BT/d8"; [ -x "$D8_BIN" ] || D8_BIN="$BT/d8.bat"
+APKSIGNER_BIN="$APKSIGNER_BIN"; [ -x "$APKSIGNER_BIN" ] || APKSIGNER_BIN="$BT/apksigner.bat"
 
-ROOT=/workspace/vehicle-speed-app
-BUILD=$ROOT/build
+ROOT=${ROOT:-/workspace/vehicle-speed-app}
+BUILD=${BUILD:-$ROOT/build}
 PKG=com/example/vehiclespeed
 
 # 签名 keystore 必须持久化（放 build/ 会随 rm -rf 被删，
 # 导致每次构建换密钥 => 覆盖安装被系统拒绝 INSTALL_FAILED_UPDATE_INCOMPATIBLE）
-KEYSTORE=$ROOT/debug.keystore
+KEYSTORE=${KEYSTORE:-$ROOT/debug.keystore}
 VERSION_FILE=$ROOT/.version_code
 
 echo "SDK=$SDK"
@@ -27,7 +30,7 @@ else
   VC=1
 fi
 echo "$VC" > "$VERSION_FILE"
-VNAME="3.140-capfix"
+VNAME="3.144"
 echo "versionCode=$VC versionName=$VNAME"
 
 rm -rf "$BUILD"
@@ -66,7 +69,7 @@ DEP_JARS=$(ls "$ROOT"/libs/*.jar 2>/dev/null | tr '\n' ':')
 DEP_JARS_INPUT=$(ls "$ROOT"/libs/*.jar 2>/dev/null | tr '\n' ' ')
 
 echo "[4/7] javac 编译 Java（含车机 HIDL 源码 + android.os HIDL 运行时桩）"
-javac -d "$BUILD/obj" \
+javac -encoding UTF-8 -d "$BUILD/obj" \
   -cp "$PLAT/android.jar:$BUILD/gen:$DEP_JARS" \
   $(find "$ROOT/src" -name "*.java") \
   $(find "$BUILD/gen/$PKG" -name "*.java") \
@@ -75,17 +78,34 @@ javac -d "$BUILD/obj" \
 
 echo "[5/7] d8 生成 classes.dex（含 Shizuku 依赖）"
 mkdir -p "$BUILD/out/dexout"
-"$BT/d8" --release \
-  --lib "$PLAT/android.jar" \
-  --output "$BUILD/out/dexout" \
-  $(find "$BUILD/obj" -name "*.class") \
-  $DEP_JARS_INPUT
+# 通过 @argfile 传参：Windows 命令行长度上限无法容纳全部 class 路径
+python - "$PLAT/android.jar" "$BUILD/out/dexout" "$BUILD/obj" "$DEP_JARS_INPUT" "$BUILD/d8.args" <<'PY'
+import sys, os, glob
+def win(p):
+    if len(p) >= 2 and p[0] == '/' and p[2] == '/':
+        return p[1].upper() + ':' + p[2:]
+    return p
+plat, dexout, objdir, jars, out = sys.argv[1:6]
+args = ['--release', '--lib', win(plat), '--output', win(dexout)]
+for f in sorted(glob.glob(os.path.join(objdir, '**', '*.class'), recursive=True)):
+    args.append(win(f))
+for j in jars.split():
+    args.append(win(j))
+with open(out, 'w', encoding='utf-8') as fp:
+    fp.write('\n'.join(args) + '\n')
+PY
+"$D8_BIN" "@$BUILD/d8.args"
 mv "$BUILD/out/dexout/classes.dex" "$BUILD/out/classes.dex"
 
 echo "[6/7] 打包 dex + zipalign 对齐"
 cd "$BUILD/out"
 # HIDL 源码已编译进 classes.dex（hidl-src + hidl-stub），不再需要外挂 dex
-zip -q -0 app-unsigned.apk classes.dex
+if command -v zip >/dev/null 2>&1; then
+  zip -q -0 app-unsigned.apk classes.dex
+else
+  python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'a',zipfile.ZIP_STORED); z.write(sys.argv[2],'classes.dex'); z.close()" \
+    "$BUILD/out/app-unsigned.apk" "$BUILD/out/classes.dex"
+fi
 cd "$ROOT"
 "$BT/zipalign" -p 4 "$BUILD/out/app-unsigned.apk" "$BUILD/out/app-aligned.apk"
 
@@ -102,7 +122,7 @@ fi
 # 显式指定 min-sdk-version=24 并开启 v1/v2/v3：
 # manifest 里 minSdk=30 会让 apksigner 自动关掉 JAR(v1) 签名，某些定制 ROM
 # / 低版本设备安装时会因缺少 v1 签名失败。这里强制三套签名全部写入。
-"$BT/apksigner" sign \
+"$APKSIGNER_BIN" sign \
   --min-sdk-version 24 \
   --ks "$KEYSTORE" \
   --ks-pass pass:android \
@@ -111,7 +131,7 @@ fi
   "$BUILD/out/app-aligned.apk"
 
 echo "=== 校验签名 ==="
-"$BT/apksigner" verify --verbose "$ROOT/app-debug.apk" | head -20
+"$APKSIGNER_BIN" verify --verbose "$ROOT/app-debug.apk" | head -20
 echo ""
 echo "BUILD OK -> $ROOT/app-debug.apk"
 ls -la "$ROOT/app-debug.apk"

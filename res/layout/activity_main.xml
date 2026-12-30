@@ -1093,6 +1093,18 @@
                         android:paddingEnd="12dp"
                         android:layout_marginStart="6dp" />
 
+                    <!-- v3.144：哨兵存储上限（与记录仪分开，满自动删旧） -->
+                    <Button
+                        android:id="@+id/btnSentryLimit"
+                        style="@style/BtnBase"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:text="哨兵上限 2048MB"
+                        android:textSize="12sp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:layout_marginStart="6dp" />
+
                     <!-- 哨兵-P3：录制开关（v3.105 文案改测试勿点，防误触；停止态仍显示停止全部） -->
                     <Button
                         android:id="@+id/btnSentryRecord"
@@ -1980,6 +1992,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="● 开始录制" />
+
+                <!-- v3.144：行车记录仪存储上限（与哨兵分开，满自动删旧） -->
+                <Button
+                    android:id="@+id/btnDcLimit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="记录仪上限 4096MB" />
 
                 <Button
                     android:id="@+id/btnDcGearLink"

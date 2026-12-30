@@ -195,4 +195,37 @@ public final class SentryPrefs {
         c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_VIB_SENS, sens).apply();
     }
+
+    // ---- v3.144：哨兵与行车记录仪分开的存储上限（MB，0=仅按可用空间红线） ----
+
+    private static final String KEY_SENTRY_LIMIT_MB = "sentry_limit_mb";
+    private static final String KEY_DC_LIMIT_MB = "dc_limit_mb";
+
+    public static int sentryLimitMb(Context c) {
+        return clampLimitMb(c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .getInt(KEY_SENTRY_LIMIT_MB, 2048));
+    }
+
+    public static void setSentryLimitMb(Context c, int mb) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_SENTRY_LIMIT_MB, clampLimitMb(mb)).apply();
+    }
+
+    public static int dashcamLimitMb(Context c) {
+        return clampLimitMb(c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .getInt(KEY_DC_LIMIT_MB, 4096));
+    }
+
+    public static void setDashcamLimitMb(Context c, int mb) {
+        c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_DC_LIMIT_MB, clampLimitMb(mb)).apply();
+    }
+
+    /** 0=不设目录上限（仅按可用空间红线）；其余夹到 100~65536 MB */
+    private static int clampLimitMb(int mb) {
+        if (mb <= 0) {
+            return 0;
+        }
+        return Math.max(100, Math.min(65536, mb));
+    }
 }

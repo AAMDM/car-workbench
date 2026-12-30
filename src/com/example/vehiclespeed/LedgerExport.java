@@ -106,7 +106,7 @@ public final class LedgerExport {
         String canonBase = base.getCanonicalPath();
         File out = new File(base, name).getCanonicalFile();
         if (!out.getPath().startsWith(canonBase + File.separator)) {
-            throw new java.io.SecurityException("导出路径越界: " + name);
+            throw new SecurityException("导出路径越界: " + name);
         }
         return out;
     }

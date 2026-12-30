@@ -194,6 +194,15 @@ public final class SentryStorage {
      * @return 日志摘要（无清理动作返回 null）
      */
     public static String cleanupSessions(File sentryRoot, File keepDir) {
+        return enforceLimit(sentryRoot, 0L, keepDir);
+    }
+
+    /**
+     * v3.144：按实际字节上限强制滚动删旧（哨兵/记录仪各自传入 limitMb）。
+     * 只删 14 位数字命名的会话目录，U 盘其他内容一律不碰；
+     * 修复「满盘不删旧」：不再按目录数停手，删到仅剩 keepDir 仍不足时如实告警。
+     */
+    public static String enforceLimit(File sentryRoot, long limitMb, File keepDir) {
         if (sentryRoot == null || !sentryRoot.isDirectory()) {
             return null;
         }
@@ -202,27 +211,55 @@ public final class SentryStorage {
             return null;
         }
         java.util.List<File> sessions = new java.util.ArrayList<>();
+        java.util.List<StorageLimitPolicy.Session> policies = new java.util.ArrayList<>();
+        long used = 0;
         for (File d : dirs) {
-            if (d.isDirectory() && d.getName().matches("\\d{14}") && !d.equals(keepDir)) {
+            if (d.isDirectory() && d.getName().matches("\\d{14}")) {
+                long bytes = dirBytes(d);
                 sessions.add(d);
+                policies.add(new StorageLimitPolicy.Session(d.getName(), bytes));
+                used += bytes;
             }
         }
-        java.util.Collections.sort(sessions); // 目录名即时间戳，字典序=时间序
-        int deleted = 0;
-        long freedMb = 0;
-        for (File d : sessions) {
-            long total = sessions.size() - deleted;
-            long freeMb = freeMbOf(sentryRoot);
-            if (total <= KEEP_SESSIONS && freeMb >= MIN_FREE_MB) {
-                break; // 双红线均满足，停手
-            }
-            freedMb += deleteDir(d) / (1024L * 1024L);
-            deleted++;
-        }
-        if (deleted == 0) {
+        String keepName = keepDir == null ? null : keepDir.getName();
+        long freeMb = freeMbOf(sentryRoot);
+        if (!StorageLimitPolicy.needCleanup(used, limitMb, freeMb)) {
             return null;
         }
-        return "滚动清理：删除 " + deleted + " 个旧会话目录，释放约 " + freedMb + " MB";
+        java.util.List<String> victims = StorageLimitPolicy.pickVictims(
+                policies, keepName, limitMb, freeMb);
+        long freed = 0;
+        int deleted = 0;
+        java.util.HashMap<String, File> byName = new java.util.HashMap<>();
+        for (File d : sessions) {
+            byName.put(d.getName(), d);
+        }
+        for (String name : victims) {
+            File d = byName.get(name);
+            if (d != null) {
+                freed += deleteDir(d);
+                deleted++;
+            }
+        }
+        long stillUsed = Math.max(0L, used - freed);
+        long stillFreeMb = freeMb + freed / (1024L * 1024L);
+        boolean stillFull = StorageLimitPolicy.stillFull(stillUsed, limitMb, stillFreeMb);
+        if (deleted == 0 && !stillFull) {
+            return null;
+        }
+        return StorageLimitPolicy.summary(deleted, freed / (1024L * 1024L), stillFull);
+    }
+
+    /** 统计目录总字节（不删任何文件） */
+    private static long dirBytes(File d) {
+        long bytes = 0;
+        File[] fs = d.listFiles();
+        if (fs != null) {
+            for (File f : fs) {
+                bytes += f.isDirectory() ? dirBytes(f) : f.length();
+            }
+        }
+        return bytes;
     }
 
     /** 删除整个目录（含内容），返回释放字节数 */

@@ -120,7 +120,7 @@ public final class PropCapture {
         File base = dir.getCanonicalFile();
         File f = new File(base, "session_" + stamp + ".csv").getCanonicalFile();
         if (!f.getPath().startsWith(base.getPath() + File.separator)) {
-            throw new java.io.SecurityException("录制路径越界");
+            throw new SecurityException("录制路径越界");
         }
         if (f.exists()) {
             f = new File(base, "session_" + stamp + "_" + System.nanoTime() + ".csv").getCanonicalFile();

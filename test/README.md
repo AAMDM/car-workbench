@@ -8,10 +8,11 @@
 ```bash
 cd test
 javac -nowarn -d out \
-  ../src/com/example/vehiclespeed/{TripEngine,EnergyGuard,PavasValue,LedgerExporter,TripStats,ChargeCycleLedger,ConfigSnapshot,EventTimeline,PropRecorderCore}.java \
+  ../src/com/example/vehiclespeed/{TripEngine,EnergyGuard,PavasValue,LedgerExporter,TripStats,ChargeCycleLedger,ConfigSnapshot,EventTimeline,PropRecorderCore,EdgeFilter,StorageLimitPolicy,RecoveryPolicy}.java \
   com/example/vehiclespeed/Test*.java
 for t in TestTripEngine TestEnergyGuard TestPavasValue TestLedgerExporter \
-         TestTripStats TestChargeCycleLedger TestConfigSnapshot TestEventTimeline TestPropRecorderCore; do
+         TestTripStats TestChargeCycleLedger TestConfigSnapshot TestEventTimeline \
+         TestPropRecorderCore TestEdgeFilter TestStorageLimitPolicy TestRecoveryPolicy; do
   java -cp out com.example.vehiclespeed.$t
 done
 ```
@@ -31,7 +32,11 @@ done
 | `TestConfigSnapshot` | C3 快照往返、SHA-256 篡改/截断检测、敏感键拒绝、差异对比 | 17 |
 | `TestEventTimeline` | C5 多源倒序合并、类型/时间窗筛选、分页与文本渲染 | 15 |
 | `TestPropRecorderCore` | C6 白名单、≥1s 限频、行数/字节上限、CSV 行转义 | 18 |
+| `TestEdgeFilter` | v3.144 同值重复事件沿过滤、按键连按保留、area 区分、统计口径 | 15 |
+| `TestStorageLimitPolicy` | v3.144 独立上限、满盘删到仅剩当前、keepDir 保护、stillFull 上报 | 11 |
+| `TestRecoveryPolicy` | v3.144 录制失败自愈冷却、递增退避、连续失败上限与清零 | 9 |
 
 > 注意：`TripStore`/`TripRecorder`/`TripPage`/`EnergyStore`/`EnergyMonitor`/`EnergyPage`/
-> `InsightsPage`/`LedgerToolsPage`/`PropCapture`/`LedgerExport`/`ConfigSnapshotStore`
-> 依赖 Android API，无法在 host JVM 测试，只能靠静态检查 + 编译检查 + 实车验证。
+> `InsightsPage`/`LedgerToolsPage`/`PropCapture`/`LedgerExport`/`ConfigSnapshotStore`/
+> `StorageLimitUi`/`RuleEngine`/`DashcamPage`/`SentryCore`
+> 依赖 Android API，无法在 host JVM 测试，只能靠静态检查 + 完整 APK 编译 + 实车验证。

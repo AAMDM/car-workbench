@@ -234,7 +234,7 @@ public final class QuadPage {
             act.toast(d.label);
             return;
         }
-        String cleaned = SentryStorage.cleanupSessions(d.dir, null);
+        String cleaned = SentryStorage.enforceLimit(d.dir, SentryPrefs.dashcamLimitMb(act), null);
         if (cleaned != null) {
             act.log("哨兵P6 " + cleaned);
         }
