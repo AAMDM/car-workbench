@@ -174,7 +174,8 @@ public class MainActivity extends Activity {
     android.view.TextureView tvCamFront, tvCamRear, tvCamLeft, tvCamRight;
     TextView lbCamFront, lbCamRear, lbCamLeft, lbCamRight;
     android.widget.EditText etCamF, etCamB, etCamL, etCamR; // v2.88 包内可见
-    android.widget.EditText etSentryDir; // P3b：手动保存目录（v2.88 包内可见）
+    android.widget.Spinner spSentryDir; // v3.146：保存位置下拉（自动读取本机存储与U盘）
+    Button btnCamNezhaL; // v3.146：摄像头ID一键预设 哪吒L
     android.widget.Spinner spSeg, spBit; // P5：分段时长 / 码率
     android.widget.Spinner spFormat, spQuadBit, spQuadRes, spQuadAspect, spSens, spVibSens; // P9a-3/P7b/P7.5b
     /** P6：当前会话目录（<Sentry根>/<时间戳>，四路共享 → 严格同目录切片） */
@@ -523,6 +524,20 @@ public class MainActivity extends Activity {
         pageTools = findViewById(R.id.pageTools);
         pageSentry = findViewById(R.id.pageSentry);
         pageQuad = findViewById(R.id.pageQuad);
+        // v3.146：小屏（手机）页面区按 720dp 虚拟宽度渲染 → 左右滑动可看全；大屏（车机）按视口铺满
+        android.view.View pageHs = findViewById(R.id.pageHScroll);
+        android.view.View pageHostV = findViewById(R.id.pageHost);
+        if (pageHs != null && pageHostV != null) {
+            final int minPageW = Math.round(720f * getResources().getDisplayMetrics().density);
+            pageHs.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                int target = Math.max(r - l, minPageW);
+                android.view.ViewGroup.LayoutParams lp = pageHostV.getLayoutParams();
+                if (lp.width != target) {
+                    lp.width = target;
+                    pageHostV.setLayoutParams(lp);
+                }
+            });
+        }
         tvEnergy = findViewById(R.id.tvEnergy);
         tvKeyBatt = findViewById(R.id.tvKeyBatt);
         tvSvc = findViewById(R.id.tvSvc);
@@ -1019,6 +1034,9 @@ public class MainActivity extends Activity {
         navBlind.setSelected("blind".equals(which));
         navApps.setSelected("apps".equals(which)); // v2.85
         navAbout.setSelected("about".equals(which)); // v3.50
+        if ("sentry".equals(which)) {
+            SentryCore.refreshSentryDirSpinner(this); // v3.146：进页重读本机/U盘存储候选
+        }
         if ("about".equals(which)) {
             AboutPage.render(this); // v3.50：进页重建内容（版本号/签名徽章实时取）
         }

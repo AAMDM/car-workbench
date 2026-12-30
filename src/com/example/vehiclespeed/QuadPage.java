@@ -219,8 +219,7 @@ public final class QuadPage {
         if (act.sentryAnyOn()) {
             act.stopSentryPreview(); // 互斥：收预览让出相机
         }
-        // v2.07：从输入框实时落盘（同上，防止录制/回放目录错位）
-        SentryPrefs.setSaveDir(act, act.etSentryDir.getText().toString().trim());
+        // v3.146：保存位置已由哨兵页下拉选择实时落盘（原手写输入框已废弃）
         if (quadDemo != null && quadDemo.isRunning()) {
             quadDemo.stop(); // 合成显示与 四向 录制共用相机，先收
             quadDemo = null;

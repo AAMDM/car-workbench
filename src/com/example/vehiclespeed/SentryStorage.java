@@ -106,6 +106,62 @@ public final class SentryStorage {
         return new Dir(inner, "内部存储（未检测到U盘）");
     }
 
+    /**
+     * v3.146：哨兵存储可选列表（本机存储 + 已挂载 U 盘，含实际可写根目录），
+     * 供哨兵页下拉选择，替代手写路径。顺序：本机存储在前，其后 U 盘卷。
+     */
+    public static java.util.List<Dir> listChoices(Context c) {
+        java.util.List<Dir> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String pkg = c.getPackageName();
+        // 1) 本机存储：应用外部私有目录（Android 11 分区存储下免权限必可写）
+        File base = c.getExternalFilesDir(null);
+        if (base == null) {
+            base = c.getFilesDir();
+        }
+        File inner = new File(base, "Sentry");
+        if (tryMkdir(inner) && seen.add(canon(inner))) {
+            out.add(new Dir(inner, "本机存储（" + inner.getAbsolutePath() + "）"));
+        }
+        // 2) U 盘：StorageManager 可移动卷
+        try {
+            StorageManager sm = (StorageManager) c.getSystemService(Context.STORAGE_SERVICE);
+            for (StorageVolume v : sm.getStorageVolumes()) {
+                Dir d = tryVolume(v.isRemovable(), v.getDirectory(), v.getState(), pkg);
+                if (d != null && seen.add(canon(d.dir))) {
+                    out.add(new Dir(d.dir, "U盘（" + d.dir.getAbsolutePath() + "）"));
+                }
+            }
+        } catch (Throwable ignore) {
+        }
+        // 3) 车机 ROM 挂载点扫描（与 pickDir 同口径，命名不猜逐目录实测）
+        String[] scanRoots = {"/storage", "/mnt/media_rw"};
+        for (String rn : scanRoots) {
+            File[] vols = new File(rn).listFiles();
+            if (vols == null) {
+                continue;
+            }
+            for (File v : vols) {
+                if (isSkipped(v.getName())) {
+                    continue;
+                }
+                Dir d = tryVolume(true, v, Environment.MEDIA_MOUNTED, pkg);
+                if (d != null && seen.add(canon(d.dir))) {
+                    out.add(new Dir(d.dir, "U盘（" + d.dir.getAbsolutePath() + "）"));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String canon(File f) {
+        try {
+            return f.getCanonicalPath();
+        } catch (Throwable t) {
+            return f.getAbsolutePath();
+        }
+    }
+
     private static boolean isSkipped(String name) {
         for (String s : SKIP_NAMES) {
             if (s.equals(name)) {
