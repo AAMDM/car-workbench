@@ -31,6 +31,7 @@ public final class SentryCore {
         act.btnSentryRecord = (Button) act.findViewById(R.id.btnSentryRecord);
         act.btnSentryArm = (Button) act.findViewById(R.id.btnSentryArm);
         act.btnSentryArm.setOnClickListener(v -> SentryPage.toggleSentryArm(act));
+        StorageLimitUi.bindSentry(act); // v3.144 哨兵独立存储上限
         act.btnMediaPause = (Button) act.findViewById(R.id.btnMediaPause);
         act.btnMicMute = (Button) act.findViewById(R.id.btnMicMute);
         act.btnMediaPause.setOnClickListener(v -> mediaPauseTest(act));
@@ -783,7 +784,7 @@ static android.content.Context memSelfCheckAct; // v3.12 P6：闭包所属代（
             AppCore.toast(d.label);
             return;
         }
-        String cleaned = SentryStorage.cleanupSessions(d.dir, null); // P6 滚动清理
+        String cleaned = SentryStorage.enforceLimit(d.dir, SentryPrefs.sentryLimitMb(act), null); // v3.144 哨兵独立上限
         if (cleaned != null) {
             AppCore.log("哨兵P6 " + cleaned);
         }

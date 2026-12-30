@@ -18,6 +18,7 @@ public final class SharePage {
 
 // ---- 互传页（v2.54：局域网 HTTP + 二维码，手机浏览器访问车机文件） ----
     static Button btnShareToggle;
+    static Button btnShareWallpaper;
     static ImageView ivShareQr;
     static TextView tvShareUrl, tvShareStatus, tvShareTextHead;
     static android.view.View svShareTexts;
@@ -30,6 +31,7 @@ public final class SharePage {
         act.navShare = (TextView) act.findViewById(R.id.navShare);
         act.pageShare = act.findViewById(R.id.pageShare);
         btnShareToggle = (Button) act.findViewById(R.id.btnShareToggle);
+        btnShareWallpaper = (Button) act.findViewById(R.id.btnShareWallpaper);
         ivShareQr = (ImageView) act.findViewById(R.id.ivShareQr);
         tvShareUrl = (TextView) act.findViewById(R.id.tvShareUrl);
         tvShareStatus = (TextView) act.findViewById(R.id.tvShareStatus);
@@ -38,6 +40,7 @@ public final class SharePage {
         llShareTexts = (android.widget.LinearLayout) act.findViewById(R.id.llShareTexts);
         act.navShare.setOnClickListener(v -> act.showPage("share"));
         btnShareToggle.setOnClickListener(v -> toggleShare(act));
+        btnShareWallpaper.setOnClickListener(v -> shareWallpaper(act));
         loadShareTexts(act);
     }
 
@@ -164,6 +167,19 @@ public final class SharePage {
             cp.setOnClickListener(v -> copyShareText(act, t));
             llShareTexts.addView(row);
         }
+    }
+
+    /** v3.145：互传壁纸——确保互传已开启，引导手机在互传页「上传壁纸」区选图，
+     *  图片存入车机 /sdcard/Download/Bizhi（目录自动新建，重名自动加序号）。 */
+    static void shareWallpaper(MainActivity act) {
+        if (shareServer == null || !shareServer.isRunning()) {
+            toggleShare(act);
+        }
+        if (shareServer == null || !shareServer.isRunning()) {
+            return; // 启动失败：toggleShare 内部已 toast
+        }
+        act.toast("手机扫码后点页面「上传壁纸」→ 存入车机 Download/Bizhi（重名自动加序号）");
+        act.log("壁纸互传：手机上传落盘 " + WallpaperUpload.DIR);
     }
 
     /** v2.87 互传授权根定案（用户定案）：去掉动态 U 盘根与哨兵历史根，

@@ -589,6 +589,8 @@ public class RuleEngine {
     private volatile String errInfo = null;
     private int hits = 0;
     private int evals = 0;
+    /** v3.144：同值重复事件沿过滤与「新增事件/沿过滤」统计 */
+    private final EdgeFilter edgeFilter = new EdgeFilter();
     private final ArrayDeque<String> recent = new ArrayDeque<>(8);
     private final HalEventListener engineListener = this::onEvent;
 
@@ -625,7 +627,9 @@ public class RuleEngine {
             }
             state = "running";
             errInfo = null;
-            record("引擎启动：规则 " + enabledCount() + "/" + rules.size() + " 条生效");
+            edgeFilter.reset(); // v3.144：重启后不沿用上一轮的沿基线
+            record("引擎启动：规则 " + enabledCount() + "/" + rules.size() + " 条生效（"
+                    + EdgeFilter.statNote() + "）");
             // v3.73：启动后读一次 tinymix PAVAS 真值推送 App——快捷卡与硬件状态对齐
             //（此前 App 只靠本地记忆，原车改过 AVAS/引擎重启后状态漂移）
             try {
@@ -718,6 +722,7 @@ public class RuleEngine {
         return "{\"state\":\"" + state + "\",\"rules\":" + rules.size()
                 + ",\"evals\":" + evals + ",\"hits\":" + hits
                 + ",\"skips\":" + totalSkips()
+                + "," + edgeFilter.statsJson()
                 + (errInfo != null ? ",\"err\":\"" + esc(errInfo) + "\"" : "")
                 + ",\"recent\":" + recentJson() + "}";
     }
@@ -1015,6 +1020,10 @@ public class RuleEngine {
                 // （否则「触发属性 == 动作写入属性」的规则会自我触发无限乒乓）
                 int area = parseIntOr(jsonNum(json, "areaId"), 0);
                 if (isSelfEcho(prop, area, val)) {
+                    return;
+                }
+                // v3.144：同值重复事件不再反复触发规则；按键域每次按下都是离散沿
+                if (!edgeFilter.accept(prop, area, val, prop == PROP_HW_KEY_INPUT)) {
                     return;
                 }
                 evals++;
