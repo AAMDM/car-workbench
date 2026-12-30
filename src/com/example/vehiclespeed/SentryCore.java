@@ -31,6 +31,7 @@ public final class SentryCore {
         act.btnSentryRecord = (Button) act.findViewById(R.id.btnSentryRecord);
         act.btnSentryArm = (Button) act.findViewById(R.id.btnSentryArm);
         act.btnSentryArm.setOnClickListener(v -> SentryPage.toggleSentryArm(act));
+        StorageLimitUi.bindSentry(act); // v3.144 哨兵独立存储上限
         act.btnMediaPause = (Button) act.findViewById(R.id.btnMediaPause);
         act.btnMicMute = (Button) act.findViewById(R.id.btnMicMute);
         act.btnMediaPause.setOnClickListener(v -> mediaPauseTest(act));
@@ -53,14 +54,11 @@ public final class SentryCore {
         act.etCamB = (android.widget.EditText) act.findViewById(R.id.etCamB);
         act.etCamL = (android.widget.EditText) act.findViewById(R.id.etCamL);
         act.etCamR = (android.widget.EditText) act.findViewById(R.id.etCamR);
-        act.etSentryDir = (android.widget.EditText) act.findViewById(R.id.etSentryDir);
-        act.etSentryDir.setText(SentryPrefs.saveDir(act));
-        // P9a-3：目录固定迁移到 U盘/Android/Sentry（空值与旧手动值 /storage/usb1/Sentry 均迁移）
-        String savedDir = act.etSentryDir.getText().toString().trim();
-        if (savedDir.isEmpty() || savedDir.equals("/storage/usb1/Sentry")) {
-            act.etSentryDir.setText("/storage/usb1/Android/Sentry");
-            SentryPrefs.setSaveDir(act, "/storage/usb1/Android/Sentry");
-        }
+        // v3.146：摄像头 ID 一键预设按钮（哪吒L：前17 后15 左18 右19）
+        act.btnCamNezhaL = (Button) act.findViewById(R.id.btnCamNezhaL);
+        act.btnCamNezhaL.setOnClickListener(v -> applyCamPreset(act, "哪吒L", "17", "15", "18", "19"));
+        // v3.146：保存位置改为下拉选择（自动读取本机存储与已挂载 U 盘，免手写路径）
+        initSentryDirSpinner(act);
         initSentrySpinners(act); // P5：分段时长 + 码率；P9a-3：格式 + 四向 码率/分辨率
 
         String[] ids = SentryPrefs.camIds(act);
@@ -93,20 +91,6 @@ public final class SentryCore {
         act.etCamB.addTextChangedListener(camW);
         act.etCamL.addTextChangedListener(camW);
         act.etCamR.addTextChangedListener(camW);
-        act.etSentryDir.addTextChangedListener(new android.text.TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
-                SentryPrefs.setSaveDir(act, s.toString().trim()); // 空=自动探测（P3b 语义）
-            }
-        });
 
         // 点击格子切全屏（仅对已出流的格子生效；weight 收缩方案零销毁 Surface）
         act.cellFront.setOnClickListener(v -> toggleSentryFull(act, 0));
@@ -117,6 +101,82 @@ public final class SentryCore {
         act.btnSentryRecord.setOnClickListener(v -> toggleSentryRecord(act)); // P3：录当前全屏路
         act.btnSentryRecord.setVisibility(android.view.View.VISIBLE); // P6.5：录制不再依赖预览，按钮常驻
         SentryPage.mirrorState(act); // v3.47：重建后按真实 p8State 镜像按钮/状态行 + 重放暂存事件
+    }
+
+    /** v3.146：摄像头 ID 一键预设（哪吒L：前17 后15 左18 右19 等） */
+    static void applyCamPreset(MainActivity act, String name, String f, String b, String l, String r) {
+        act.etCamF.setText(f);
+        act.etCamB.setText(b);
+        act.etCamL.setText(l);
+        act.etCamR.setText(r);
+        SentryPrefs.setCamIds(act, f, b, l, r);
+        String msg = "已套用" + name + "摄像头 ID：前" + f + " 后" + b + " 左" + l + " 右" + r;
+        act.toast(msg);
+        act.log(msg);
+    }
+
+    /** v3.146：哨兵存储下拉候选（索引 0 = 自动，其余与 sentryDirChoices 一一对应） */
+    static java.util.List<SentryStorage.Dir> sentryDirChoices = new java.util.ArrayList<>();
+
+    static void initSentryDirSpinner(MainActivity act) {
+        act.spSentryDir = (android.widget.Spinner) act.findViewById(R.id.spSentryDir);
+        refreshSentryDirSpinner(act);
+    }
+
+    /** v3.146：刷新存储候选——自动读取本机存储与已挂载 U 盘，免手写路径；进哨兵页时重读 */
+    static void refreshSentryDirSpinner(MainActivity act) {
+        if (act == null || act.spSentryDir == null) {
+            return;
+        }
+        java.util.List<SentryStorage.Dir> choices = SentryStorage.listChoices(act);
+        sentryDirChoices = choices;
+        java.util.List<String> items = new java.util.ArrayList<>();
+        items.add("自动（优先 U 盘，无 U 盘用本机存储）");
+        for (SentryStorage.Dir d : choices) {
+            items.add(d.label);
+        }
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<>(act,
+                android.R.layout.simple_spinner_item, items);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        act.spSentryDir.setAdapter(ad);
+        int sel = 0;
+        String saved = SentryPrefs.saveDir(act);
+        if (saved != null && !saved.trim().isEmpty()) {
+            String sAbs = normalizeDir(saved);
+            for (int i = 0; i < choices.size(); i++) {
+                if (normalizeDir(choices.get(i).dir.getAbsolutePath()).equals(sAbs)) {
+                    sel = i + 1;
+                    break;
+                }
+            }
+            if (sel == 0) {
+                // 原保存路径当前不可用（如 U 盘已拔）→ 回到自动，避免落盘失败
+                SentryPrefs.setSaveDir(act, "");
+            }
+        }
+        act.spSentryDir.setSelection(sel, false);
+        act.spSentryDir.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View view, int pos, long id) {
+                if (pos <= 0) {
+                    SentryPrefs.setSaveDir(act, "");
+                } else if (pos - 1 < sentryDirChoices.size()) {
+                    SentryPrefs.setSaveDir(act, sentryDirChoices.get(pos - 1).dir.getAbsolutePath());
+                }
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+    }
+
+    private static String normalizeDir(String p) {
+        String s = p == null ? "" : p.trim();
+        while (s.length() > 1 && s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
     }
 
     /** P5：分段时长/码率选择器（选中即落盘，生效于下一段起录） */
@@ -339,7 +399,6 @@ public final class SentryCore {
                 act.etCamB.getText().toString().trim(),
                 act.etCamL.getText().toString().trim(),
                 act.etCamR.getText().toString().trim());
-        SentryPrefs.setSaveDir(act, act.etSentryDir.getText().toString().trim()); // P3b
         String[] ids = SentryPrefs.camIds(act);
         stopSentryPreview(act); // 纯预览兜底清理（不动录制引擎）
 
@@ -783,7 +842,7 @@ static android.content.Context memSelfCheckAct; // v3.12 P6：闭包所属代（
             AppCore.toast(d.label);
             return;
         }
-        String cleaned = SentryStorage.cleanupSessions(d.dir, null); // P6 滚动清理
+        String cleaned = SentryStorage.enforceLimit(d.dir, SentryPrefs.sentryLimitMb(act), null); // v3.144 哨兵独立上限
         if (cleaned != null) {
             AppCore.log("哨兵P6 " + cleaned);
         }

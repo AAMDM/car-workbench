@@ -171,6 +171,56 @@ public final class QuickOps {
         });
     }
 
+    /** 引擎取反/外放真值同步入口（AppCore.eventCb 进程级直调，不写车机）。
+     *  覆盖 {"t":"qk","id":..,"st":..}、{"t":"qk","pavas":..}、{"t":"qk","stopplay":true}；
+     *  仅更新本地记忆并刷新 UI，任何解析异常静默吞掉，不阻塞事件链。 */
+    public static void onEngineSync(Context c, String json) {
+        if (c == null || json == null) {
+            return;
+        }
+        boolean changed = false;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            if (o.has("pavas")) {
+                int pv = o.optInt("pavas", -1);
+                changed |= setStored(c, "avas", pv == 1 ? 1 : 0);
+                changed |= setStored(c, "loud", pv == 3 ? 1 : 0);
+            }
+            if (o.has("id") && o.has("st")) {
+                String id = o.optString("id", "");
+                for (String known : IDS) {
+                    if (known.equals(id)) {
+                        changed |= setStored(c, known, o.optInt("st", 0) == 0 ? 0 : 1);
+                        break;
+                    }
+                }
+            }
+            if (o.optBoolean("stopplay", false)) {
+                AppMedia.stopCurPlayer();
+            }
+        } catch (Throwable ignore) {
+            return;
+        }
+        if (changed) {
+            postRefreshAll();
+        }
+    }
+
+    /** 配置回滚/引擎同步后刷新全部快捷卡文本与悬浮球脏标记 */
+    public static void postRefreshAll() {
+        for (String id : IDS) {
+            postRefresh(id);
+        }
+    }
+
+    private static boolean setStored(Context c, String id, int st) {
+        if (p(c).getInt("st_" + id, 0) == st) {
+            return false;
+        }
+        p(c).edit().putInt("st_" + id, st).apply();
+        return true;
+    }
+
     /** 主线程刷新面板按钮文本 + 置悬浮球脏（下次开面板重建标签） */
     private static void postRefresh(String id) {
         AppCore.ui.post(() -> {

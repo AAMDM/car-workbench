@@ -203,18 +203,6 @@
                 android:textColor="@color/nav_text" />
 
             <TextView
-                android:id="@+id/navQuad"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="4dp"
-                android:gravity="start|center_vertical"
-                android:paddingStart="14dp"
-                android:text="四向"
-                android:textSize="13sp"
-                android:background="@drawable/nav_item"
-                android:textColor="@color/nav_text" />
-
-            <TextView
                 android:id="@+id/navPlayback"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
@@ -227,6 +215,18 @@
                 android:textColor="@color/nav_text" />
 
             <TextView
+                android:id="@+id/navQuad"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="四向"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <TextView
                 android:id="@+id/navVib"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
@@ -234,6 +234,58 @@
                 android:gravity="start|center_vertical"
                 android:paddingStart="14dp"
                 android:text="振动"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <!-- v3.134 行车行程记录 -->
+            <TextView
+                android:id="@+id/navTrip"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="行程"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <!-- v3.135 能量监测（SOC 跳电告警） -->
+            <TextView
+                android:id="@+id/navEnergy"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="能量"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <!-- C1/C2/C5 用车洞察 -->
+            <TextView
+                android:id="@+id/navInsight"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="洞察"
+                android:textSize="13sp"
+                android:background="@drawable/nav_item"
+                android:textColor="@color/nav_text" />
+
+            <!-- C3/C4/C6 数据与配置工具 -->
+            <TextView
+                android:id="@+id/navDataTools"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:gravity="start|center_vertical"
+                android:paddingStart="14dp"
+                android:text="数据"
                 android:textSize="13sp"
                 android:background="@drawable/nav_item"
                 android:textColor="@color/nav_text" />
@@ -334,11 +386,25 @@
             </ScrollView>
         </LinearLayout>
 
-        <!-- 右侧页面区：三页叠放，切 visibility -->
-        <FrameLayout
+        <!-- 右侧页面区：多页叠放，切 visibility；v3.146 小屏包横向滚动（虚拟宽度 720dp，运行时按屏宽决定是否铺满） -->
+        <HorizontalScrollView
+            android:id="@+id/pageHScroll"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:fillViewport="true"
+            android:scrollbars="horizontal">
+
+            <LinearLayout
+                android:id="@+id/pageHScrollInner"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/pageHost"
+                    android:layout_width="720dp"
+                    android:layout_height="match_parent">
 
             <!-- ===== 页1：状态面板（默认） ===== -->
             <ScrollView
@@ -993,13 +1059,18 @@
             </ScrollView>
 
             <!-- ===== 页4：哨兵模式（哨兵-P3：四路预览 + 单路录制 MVP） ===== -->
-            <LinearLayout
+            <ScrollView
                 android:id="@+id/pageSentry"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:orientation="vertical"
                 android:visibility="gone"
-                android:padding="10dp">
+                android:padding="10dp"
+                android:fillViewport="true"
+                >
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                 <!-- 状态行 + 预览开关 -->
                 <LinearLayout
@@ -1039,6 +1110,18 @@
                         android:textSize="13sp"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
+                        android:layout_marginStart="6dp" />
+
+                    <!-- v3.144：哨兵存储上限（与记录仪分开，满自动删旧） -->
+                    <Button
+                        android:id="@+id/btnSentryLimit"
+                        style="@style/BtnBase"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:text="哨兵上限 2048MB"
+                        android:textSize="12sp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:layout_marginStart="6dp" />
 
                     <!-- 哨兵-P3：录制开关（v3.105 文案改测试勿点，防误触；停止态仍显示停止全部） -->
@@ -1227,15 +1310,33 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- 摄像头 ID 设置（实测枚举：前20 后21 左22 右23） -->
-                <TextView
-                    android:layout_width="wrap_content"
+                <!-- v3.146：摄像头 ID 设置 + 哪吒L 一键预设（前17/后15/左18/右19） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="摄像头 ID（前/后/左/右）· 点预览格切全屏，再点返回"
-                    android:textSize="11sp"
-                    android:textColor="@color/text_quaternary"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
                     android:layout_marginTop="8dp"
-                    android:layout_marginBottom="4dp" />
+                    android:layout_marginBottom="4dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="摄像头 ID（前/后/左/右）· 点预览格切全屏，再点返回"
+                        android:textSize="11sp"
+                        android:textColor="@color/text_quaternary" />
+
+                    <Button
+                        android:id="@+id/btnCamNezhaL"
+                        style="@style/BtnBase"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="哪吒L"
+                        android:textSize="12sp" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1294,26 +1395,21 @@
                         android:paddingEnd="6dp" />
                 </LinearLayout>
 
-                <!-- P3b：录像保存目录（留空=自动探测 U 盘；填挂载点如 /storage/usb1 则优先用） -->
+                <!-- v3.146：录像保存位置——自动读取本机存储与 U 盘卷供选择，免手写路径 -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="录像保存目录（留空=自动探测U盘）"
+                    android:text="录像保存位置（自动读取本机存储与U盘，点选即可）"
                     android:textSize="11sp"
                     android:textColor="@color/text_quaternary"
                     android:layout_marginTop="8dp"
                     android:layout_marginBottom="4dp" />
 
-                <EditText
-                    android:id="@+id/etSentryDir"
+                <Spinner
+                    android:id="@+id/spSentryDir"
                     android:layout_width="match_parent"
                     android:layout_height="40dp"
-                    android:inputType="text"
-                    android:hint="/storage/usb1"
-                    android:textSize="13sp"
-                    android:background="@drawable/shape_input"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp" />
+                    android:background="@drawable/shape_input" />
 
                 <!-- P5：分段时长 + 码率（改动即时生效于下一段/下次起录） -->
                 <LinearLayout
@@ -1445,6 +1541,7 @@
                     android:textColor="@color/text_quaternary"
                     android:layout_marginTop="6dp" />
             </LinearLayout>
+            </ScrollView>
 
             <!-- ===== 页5：四向 测试（哨兵-P9a：GL 四路合成显示 demo） ===== -->
             <LinearLayout
@@ -1833,7 +1930,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="手机连车机同一 Wi-Fi（手机热点即可），扫码后用浏览器访问：可浏览车机内置存储/U盘/Sentry 录像，下载与上传。"
+                    android:text="手机连车机同一 Wi-Fi（手机热点即可），扫码后用浏览器访问：可浏览车机内置存储/U盘/Sentry 录像，下载与上传；「上传壁纸」直接存入 Download/Bizhi。"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
@@ -1843,6 +1940,13 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="开启互传" />
+
+                <Button
+                    android:id="@+id/btnShareWallpaper"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="壁纸互传（手机传到 Download/Bizhi）" />
 
                 <ImageView
                     android:id="@+id/ivShareQr"
@@ -1898,13 +2002,18 @@
             </LinearLayout>
 
             <!-- v3.27 行车记录仪：独立四向连续录制（与哨兵解耦） -->
-            <LinearLayout
+            <ScrollView
                 android:id="@+id/pageDashcam"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:orientation="vertical"
                 android:visibility="gone"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:fillViewport="true"
+                >
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -1928,6 +2037,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:text="● 开始录制" />
+
+                <!-- v3.144：行车记录仪存储上限（与哨兵分开，满自动删旧） -->
+                <Button
+                    android:id="@+id/btnDcLimit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="记录仪上限 4096MB" />
 
                 <Button
                     android:id="@+id/btnDcGearLink"
@@ -1983,15 +2100,21 @@
                     android:textColor="@color/text_tertiary"
                     android:text="（引擎日志见状态面板）" />
             </LinearLayout>
+            </ScrollView>
 
             <!-- v2.59 盲区辅助：转向灯联动悬浮窗（对应侧摄像头） -->
-            <LinearLayout
+            <ScrollView
                 android:id="@+id/pageBlind"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:orientation="vertical"
                 android:visibility="gone"
-                android:padding="14dp">
+                android:padding="14dp"
+                android:fillViewport="true"
+                >
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tvBlindStatus"
@@ -2175,6 +2298,7 @@
                     android:textSize="11sp"
                     android:textColor="@color/text_quaternary" />
             </LinearLayout>
+            </ScrollView>
             <!-- v2.85 应用管理：只列个人安装应用（root 双通道操作） -->
             <ScrollView
                 android:id="@+id/pageApps"
@@ -2333,7 +2457,73 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
             </ScrollView>
-        </FrameLayout>
+
+            <!-- ===== 页15：行车行程（v3.134，内容由 TripPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageTrip"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llTrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页16：能量监测（v3.135，内容由 EnergyPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageEnergy"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llEnergy"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页17：用车洞察（C1/C2/C5，内容由 InsightsPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageInsight"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llInsight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <!-- ===== 页18：数据与配置工具（C3/C4/C6，内容由 LedgerToolsPage 填充） ===== -->
+            <ScrollView
+                android:id="@+id/pageDataTools"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/llDataTools"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+                </FrameLayout>
+            </LinearLayout>
+        </HorizontalScrollView>
     </LinearLayout>
 </LinearLayout>
 </FrameLayout>

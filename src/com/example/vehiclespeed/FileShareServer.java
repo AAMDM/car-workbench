@@ -25,6 +25,8 @@ import java.util.concurrent.Executors;
  *   GET  /<token>/dl?path=    → 下载（流式，已知路径读）
  *   GET  /<token>/del?path=   → 删除（引擎 fsRm，授权根校验）
  *   PUT  /<token>/up?path=&name= → 上传（body 直存，已知路径写）
+ *   PUT  /<token>/wallup?name=   → 上传壁纸（v3.145：固定落盘 Download/Bizhi，
+ *                                   目录自动新建，重名自动加序号，仅图片）
  *
  * 安全：随机 token 路径 + 所有 path 规范化后必须在授权根内。
  * 枚举走引擎 root 进程（无视 readdir 禁令），传输走已知路径读写（一直通）。
@@ -48,6 +50,7 @@ public final class FileShareServer {
 
     private static final int PORT = 18753;
     private static final long MAX_UPLOAD = 8L * 1024 * 1024 * 1024; // 8GB 上限
+    private static final long MAX_WALLPAPER = 64L * 1024 * 1024; // 壁纸单张 64MB 上限
 
     public static int port() {
         return PORT;
@@ -155,6 +158,8 @@ public final class FileShareServer {
 
             if ("PUT".equals(method) && "up".equals(action)) {
                 doUpload(out, in, qs, contentLength);
+            } else if ("PUT".equals(method) && "wallup".equals(action)) {
+                doWallUpload(out, in, qs, contentLength);
             } else if ("GET".equals(method) && ("list".equals(action) || action.isEmpty())) {
                 doList(out, param(qs, "p"), param(qs, "s"));
             } else if ("GET".equals(method) && "dl".equals(action)) {
@@ -322,6 +327,7 @@ public final class FileShareServer {
                         + "<table><tr><th>名称</th><th>大小</th><th></th><th></th></tr>"
                         + rows + "</table>"
                         + uploadForm(path)
+                        + wallForm()
                         + textForm());
         resp(out, 200, "text/html; charset=utf-8", html);
     }
@@ -485,6 +491,70 @@ public final class FileShareServer {
         resp(out, 200, "text/plain; charset=utf-8", "OK " + dst.length());
     }
 
+    /**
+     * v3.145：手机上传壁纸。固定落盘 /sdcard/Download/Bizhi：
+     *  - 目录不存在自动递归创建（mkdirs）
+     *  - 仅图片扩展名 jpg/jpeg/png/webp/gif，单张 ≤64MB
+     *  - 重名自动加序号 name.jpg → name(1).jpg → name(2).jpg（同步块保证并发下不互相覆盖）
+     *  - 先写随机临时文件，接收完整后再改名落盘，避免半截文件占用正式名
+     * 成功响应 "OK <实际文件名>"，便于手机端展示重名后的名字。
+     */
+    private void doWallUpload(OutputStream out, InputStream in, String qs, long contentLength)
+            throws Exception {
+        String name = WallpaperUpload.sanitize(param(qs, "name"));
+        if (name == null) {
+            resp(out, 400, "text/plain; charset=utf-8", "缺少文件名");
+            return;
+        }
+        if (!WallpaperUpload.isImage(name)) {
+            resp(out, 400, "text/plain; charset=utf-8", "仅支持图片: jpg/jpeg/png/webp/gif");
+            return;
+        }
+        if (contentLength <= 0 || contentLength > MAX_WALLPAPER) {
+            resp(out, 400, "text/plain; charset=utf-8", "壁纸大小非法（上限 64MB）");
+            return;
+        }
+        File dir = new File(WallpaperUpload.DIR);
+        if (!allowed(dir.getPath())) {
+            resp(out, 403, "text/plain; charset=utf-8", "路径不在授权范围");
+            return;
+        }
+        if (!WallpaperUpload.ensureDir(dir)) {
+            resp(out, 500, "text/plain; charset=utf-8", "壁纸目录创建失败");
+            return;
+        }
+        File tmp = new File(dir, ".wall-" + System.nanoTime() + "-"
+                + Thread.currentThread().getId() + ".part");
+        long left = contentLength;
+        FileOutputStream fo = new FileOutputStream(tmp);
+        try {
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while (left > 0 && (n = in.read(buf, 0,
+                    (int) Math.min(buf.length, left))) > 0) {
+                fo.write(buf, 0, n);
+                left -= n;
+            }
+        } finally {
+            fo.close();
+        }
+        if (left != 0) {
+            tmp.delete();
+            resp(out, 400, "text/plain; charset=utf-8", "传输不完整");
+            return;
+        }
+        File dst;
+        synchronized (WallpaperUpload.class) {
+            dst = WallpaperUpload.resolveUnique(dir, name);
+            if (dst == null || !tmp.renameTo(dst)) {
+                tmp.delete();
+                resp(out, 500, "text/plain; charset=utf-8", "落盘失败");
+                return;
+            }
+        }
+        resp(out, 200, "text/plain; charset=utf-8", "OK " + dst.getName());
+    }
+
     /** v2.56：接收手机发来的文本（≤1MB），交车机侧入列表+剪贴板 */
     private void doText(OutputStream out, InputStream in, long contentLength) throws Exception {
         if (contentLength <= 0 || contentLength > 1024 * 1024) {
@@ -515,6 +585,27 @@ public final class FileShareServer {
     }
 
     // ---------------- HTML ----------------
+
+    /** v3.145：手机 → 车机 上传壁纸（固定存 Download/Bizhi，重名自动加序号） */
+    private static String wallForm() {
+        return "<hr><p>🖼 上传壁纸到车机（存入 Download/Bizhi，目录自动新建，重名自动加序号）</p>"
+                + "<input type='file' id='wf' accept='image/*' multiple onchange='upWall(this)'>"
+                + "<div id='wprog' class='dim' style='white-space:pre-line'></div>"
+                + "<script>"
+                + "function upWall(input){var ps=document.getElementById('wprog');"
+                + "for(var i=0;i<input.files.length;i++){(function(file){"
+                + "var xhr=new XMLHttpRequest();"
+                + "xhr.open('PUT','wallup?name='+encodeURIComponent(file.name));"
+                + "xhr.upload.onprogress=function(e){if(e.lengthComputable){"
+                + "ps.textContent=file.name+' '+Math.round(e.loaded*100/e.total)+'%';}};"
+                + "xhr.onload=function(){var ok=xhr.status==200;"
+                + "var t=(xhr.responseText||'').replace(/^OK\\s*/,'').trim();"
+                + "ps.textContent+=(ps.textContent?'\\n':'')+file.name"
+                + "+(ok?(' ✓已存入 Download/Bizhi/'+t):(' ✗失败 '+(xhr.responseText||xhr.status)));};"
+                + "xhr.send(file);})(input.files[i]);}"
+                + "input.value='';}"
+                + "</script>";
+    }
 
     /** v2.56：手机 → 车机 发文本 */
     private static String textForm() {

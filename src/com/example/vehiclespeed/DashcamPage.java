@@ -37,6 +37,8 @@ public final class DashcamPage {
     static int lastDcMbps;                 // 断流自愈重启时复用
     static long dcStartTs;                 // 本轮录制起始（uptime，算时长用）
     static int dcSegCount;                 // 当前分段号
+    static final RecoveryPolicy dcRecovery = new RecoveryPolicy(); // v3.144 失败自愈受限策略
+    static long dcStartMono;               // 本轮启动时刻（uptime，判启动失败）
 
     static boolean isOn() {
         return dcActive;
@@ -106,6 +108,7 @@ public final class DashcamPage {
             public void onNothingSelected(android.widget.AdapterView<?> p) {
             }
         });
+        StorageLimitUi.bindDashcam(act); // v3.144 记录仪独立存储上限
         refresh(act);
     }
 
@@ -197,6 +200,7 @@ public final class DashcamPage {
             AppCore.toast("单路录制中，请先停止全部录制");
             return;
         }
+        dcRecovery.reset(); // 新一次启动意图，重置连续失败计数
         dcStartPending = true;
         SentryCore.ensureUidUnlockThen(c, () -> {
             dcStartPending = false;
@@ -212,7 +216,7 @@ public final class DashcamPage {
             return;
         }
         File dcRoot = SentryStorage.dashcamRoot(d.dir);
-        String cleaned = SentryStorage.cleanupSessions(dcRoot, null);
+        String cleaned = SentryStorage.enforceLimit(dcRoot, SentryPrefs.dashcamLimitMb(act), null); // v3.144 记录仪独立上限
         if (cleaned != null) {
             AppCore.log("记录仪P6 " + cleaned);
         }
@@ -226,6 +230,7 @@ public final class DashcamPage {
         dcActive = true;
         dcStartTs = 0;
         dcSegCount = 1;
+        dcStartMono = android.os.SystemClock.elapsedRealtime();
         // 引擎：motionCb=null → 不建运动检测旁路（零检测开销，纯连续录制）
         AppCore.quadRec = new QuadRecorder(act, SentryPrefs.camIds(act),
                 makeDcListener(), AppCore::log, null);
@@ -236,6 +241,7 @@ public final class DashcamPage {
         SentryService.start(act, 1);
         scheduleNextDcSegment();
         startHeartbeat(act);
+        startTick(); // v3.144：即使相机打开失败也保持节拍，以便启动失败自愈接管
     }
 
     static void stopEngine(android.content.Context act) {
@@ -321,8 +327,20 @@ public final class DashcamPage {
                             || AppCore.sessionDir == null) {
                         return;
                     }
-                    File nd = SentryStorage.newDashcamSession(
-                            AppCore.sessionDir.getParentFile());
+                    // v3.144：每段切换前按记录仪独立上限滚动删旧，修复满盘不删旧
+                    File dcRoot = AppCore.sessionDir.getParentFile();
+                    String cl = SentryStorage.enforceLimit(dcRoot,
+                            SentryPrefs.dashcamLimitMb(AppCore.ctx()),
+                            AppCore.sessionDir);
+                    if (cl != null) {
+                        AppCore.log("[行车记录仪] " + cl);
+                    }
+                    if (dcRoot != null && dcRoot.getUsableSpace() < 64L * 1024 * 1024) {
+                        AppCore.log("⚠ [行车记录仪] 可用空间不足 64MB，停止录制（防写满盘）");
+                        stopEngine(AppCore.ctx());
+                        return;
+                    }
+                    File nd = SentryStorage.newDashcamSession(dcRoot);
                     AppCore.log("[行车记录仪] 分段切片 → " + nd.getName());
                     dcSegCount++;
                     AppCore.sessionDir = nd;
@@ -357,10 +375,7 @@ public final class DashcamPage {
             AppCore.log("⚠ [行车记录仪] 心跳告警: " + stall);
             AppCore.ui.post(() -> {
                 if (dcActive && AppCore.quadRec != null && AppCore.quadRec.isRecording()) {
-                    AppCore.log("[行车记录仪] 断流自愈：重启引擎");
-                    int mb = lastDcMbps;
-                    stopEngine(act);
-                    start(act);
+                    recoverDc(act, "断流：" + stall);
                 }
             });
         }, 5000);
@@ -376,19 +391,48 @@ public final class DashcamPage {
         sDcTick = new Runnable() {
             @Override
             public void run() {
-                MainActivity act = AppCore.liveActivity();
-                if (!dcActive || AppCore.quadRec == null || !AppCore.quadRec.isRecording()) {
+                if (!dcActive) {
                     sDcTick = null;
                     return;
                 }
-                if (act != null && tvDcStatus != null) {
-                    tvDcStatus.setText("● 录制中（" + elapsedStr()
-                            + " · 第 " + dcSegCount + " 段）");
+                MainActivity act = AppCore.liveActivity();
+                boolean recording = AppCore.quadRec != null && AppCore.quadRec.isRecording();
+                if (recording) {
+                    dcRecovery.recordSuccess(); // v3.144：确认进入录制，清零连续失败
+                    if (act != null && tvDcStatus != null) {
+                        tvDcStatus.setText("● 录制中（" + elapsedStr()
+                                + " · 第 " + dcSegCount + " 段）");
+                    }
+                } else if (android.os.SystemClock.elapsedRealtime() - dcStartMono > 6000L) {
+                    // v3.144：启动后 6s 仍未进入录制 → 判定启动失败，受限自愈
+                    recoverDc(AppCore.ctx(), "引擎启动后未进入录制状态");
                 }
                 AppCore.ui.postDelayed(this, 1000);
             }
         };
         AppCore.ui.postDelayed(sDcTick, 1000);
+    }
+
+    /** v3.144：录制失败受限自愈（冷却 + 连续失败上限，超限 fail-safe 停录） */
+    static void recoverDc(android.content.Context act, String why) {
+        if (!dcActive) {
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        RecoveryPolicy.Decision d = dcRecovery.check(now);
+        if (!d.allowed) {
+            AppCore.log("⚠ [行车记录仪] 自愈跳过：" + why + " → " + d.reason);
+            if (dcRecovery.consecutive() >= RecoveryPolicy.DEFAULT_MAX_CONSECUTIVE) {
+                AppCore.log("✗ [行车记录仪] 连续自愈失败，停止录制（fail-safe）");
+                stopEngine(act);
+                AppCore.toast("行车记录仪多次自愈失败，已停止录制");
+            }
+            return;
+        }
+        dcRecovery.recordAttempt(now);
+        AppCore.log("[行车记录仪] 失败自愈：" + why + " → " + d.reason);
+        stopEngine(act);
+        startEngine(act); // 绕过 start() 的 dcRecovery.reset()，保持连续失败计数
     }
 
     static void stopTick() {
