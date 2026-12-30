@@ -199,6 +199,31 @@ public class BridgeBinder extends IVehicleBridge.Stub {
                 : engine.triggerRule(name);
     }
 
+    /**
+     * 引擎 → App 异步推送（RuleEngine.setNotifySink 注入点）。
+     * 复用 evExec 单线程转发，避免阻塞引擎动作线程与 HAL 回调线程；
+     * 用于开关取反状态同步、外放真值同步与 stopplay 通知。App 回调未注册时静默跳过。
+     */
+    public void pushToApp(String json) {
+        if (json == null) {
+            return;
+        }
+        final IVehicleEventCallback cb = appCb;
+        final ExecutorService ex = evExec;
+        if (cb == null || ex == null || ex.isShutdown()) {
+            return;
+        }
+        try {
+            ex.execute(() -> {
+                try {
+                    cb.onEvent(json);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
     // ---------------- 按键捕获（v1.45：引擎 evdev 直读） ----------------
 
     /**
